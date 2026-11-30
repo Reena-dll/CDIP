@@ -1,6 +1,6 @@
 # ADR-001: Clean Architecture
 
-- **Durum:** Önerildi (Proposed)
+- **Durum:** Accepted
 - **Tarih:** 30.11.2026
 
 ## 1. Bağlam (Context)

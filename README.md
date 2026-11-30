@@ -1,6 +1,6 @@
 # **Customer Data Import Platform (CDIP)**
 ## **Technical Project Blueprint & Requirements Specification**
-**Doküman Versiyonu:** 1.0
+**Doküman Versiyonu:** 1.1
 
 **Proje Adı:** Customer Data Import Platform (CDIP)
 
@@ -12,9 +12,9 @@
 
 **Architecture:** Clean Architecture + Asynchronous Background Processing
 
-**Doküman Durumu:** Requirements Analysis & Architecture Design
+**Doküman Durumu:** Architecture Design & Implementation
 
-**Geliştirme Durumu:** Not Started
+**Geliştirme Durumu:** In Progress
 
 # **1. Problem Tanımı**
 Bir kurum, farklı kaynaklardan elde ettiği müşteri verilerini merkezi veritabanına aktarmak istemektedir.
@@ -91,66 +91,129 @@ Her dosya için aşağıdaki bilgiler tutulmalıdır:
 - Duplicate Rows
 
 - Status
-## **3.2. Veri İşleme**
+
+- Process Number
+
+- Storage Key
+
+- Updated Date
+
+- Failure Reason
+
+- Progress Percentage (Computed)
+
+Her import işlemi UUID v7 tipinde teknik bir kimliğe ve
+kullanıcıya gösterilecek benzersiz bir ProcessNumber
+değerine sahip olacaktır.
+
+Örnek işlem numarası: IMP-20261130-000001
+
+ProcessNumber üretiminde PostgreSQL Sequence kullanılacaktır.
+
+İşlem numarasının benzersizliği veritabanı seviyesinde
+UNIQUE constraint ile korunacaktır.
+
+## 3.2. Veri İşleme
+
 CSV dosyasındaki kayıtlar satır bazında işlenmelidir.
 
-Her kayıt için aşağıdaki kontroller yapılacaktır:
+### Zorunlu alanlar
 
-**Zorunlu alan kontrolleri**
+- Customer ID
+- First Name
+- Last Name
+- National ID
+- Email
+- Created Date
 
-- Customer ID boş olamaz.
+### Opsiyonel alanlar
 
-- First Name boş olamaz.
+- Phone
+- Birth Date
 
-- Last Name boş olamaz.
+### Alan uzunlukları
 
-- National ID boş olamaz.
+| Alan | Maksimum uzunluk |
+|---|---:|
+| Customer ID | 50 karakter |
+| First Name | 100 karakter |
+| Last Name | 100 karakter |
+| National ID | 11 karakter |
+| Email | 254 karakter |
+| Phone | 13 karakter (normalizasyon sonrası) |
 
-- Email boş olamaz.
+Maksimum uzunluğu aşan alanlar otomatik olarak kısaltılmayacak, ilgili kayıt hatalı olarak değerlendirilecektir.
 
-**Format kontrolleri**
+### National ID doğrulaması
 
 - T.C. kimlik numarası 11 haneli olmalıdır.
+- Yalnızca ASCII rakamlar içermelidir.
+- İlk hanesi sıfır olamaz.
+- Checksum algoritmasına uygun olmalıdır.
+- Sistem genelinde benzersiz olmalıdır.
 
-- T.C. kimlik numarası algoritmik doğrulamadan geçmelidir.
+Algoritmik doğrulama, kimlik numarasının gerçekten bir kişiye ait olduğunu kanıtlamaz.
 
-- E-posta adresi geçerli formatta olmalıdır.
+### Email doğrulaması
 
-- Telefon numarası belirlenen formata uygun olmalıdır.
+- Geçerli e-posta adresi formatına sahip olmalıdır.
+- Başındaki ve sonundaki boşluklar temizlenmelidir.
+- Yalnızca domain kısmı küçük harfe dönüştürülmelidir.
+- Normalize edilmiş e-posta adresi sistem genelinde benzersiz olmalıdır.
 
-- Birth Date geçerli bir tarih olmalıdır.
+### Phone doğrulaması
 
-- Created Date geçerli bir tarih olmalıdır.
+- Telefon numarası opsiyoneldir.
+- Yalnızca Türkiye telefon numaraları desteklenecektir.
+- Geçerli numaralar +90 ülke koduyla E.164 biçiminde saklanacaktır.
+- Telefon numarası için benzersizlik şartı bulunmayacaktır.
+- Doğrulama, numaranın aktif olduğunu veya gerçekten tahsis edildiğini garanti etmez.
 
-**İş kuralı kontrolleri**
+### Tarih doğrulamaları
 
-- Customer ID benzersiz olmalıdır.
+- Birth Date opsiyoneldir.
+- Birth Date gelecekteki bir tarih olamaz.
+- Minimum veya maksimum yaş sınırı uygulanmayacaktır.
+- Created Date zorunludur.
+- Created Date gelecekteki bir tarih olamaz.
+- Birth Date mevcutsa Created Date doğum tarihinden önce olamaz.
+- Created Date UTC olarak saklanacaktır.
+- Eksik Created Date değeri sistem tarafından otomatik olarak üretilmeyecektir.
 
-- Aynı müşteri tekrar oluşturulmamalıdır.
+### Mükerrer kayıt kuralları
 
-- Geçersiz kayıtlar merkezi veritabanına aktarılmamalıdır.
+Customer ID, National ID ve normalize edilmiş Email alanlarının her biri bağımsız olarak sistem genelinde benzersiz olmalıdır.
 
-T.C. kimlik numarası doğrulamasında yalnızca 11 hane kontrolü yeterli kabul edilmeyecektir. İlk hanenin sıfır olmaması ve ilgili checksum algoritmasının doğrulanması da gerekecektir. Bu kontrol kimlik numarasının gerçekten bir kişiye ait olduğunu kanıtlamaz.
+Mükerrer kayıt kontrolü hem dosya içerisinde hem de merkezi veritabanında gerçekleştirilecektir.
 
-Mükerrer kayıt kontrolü hem dosya içerisinde hem de merkezi veritabanında yapılmalıdır.
+Mevcut müşteri kayıtları import sırasında güncellenmeyecektir.
+
+Mükerrer kayıtlar DuplicateRows sayacına dahil edilecek ve kullanıcıya raporlanacaktır.
+
+Müşteri güncelleme işlemleri gelecekte ayrı bir use case olarak değerlendirilecektir.
 ## **3.3. CSV Veri Modeli**
 CSV dosyalarının aşağıdaki kolonları içerdiği varsayılacaktır:
 
-| **Alan** | **Açıklama** | **Tip** |
-| :---: | :---: | :---: |
-| Customer ID | Müşteri numarası | String |
-| First Name | Ad | String |
-| Last Name | Soyad | String |
-| National ID | T.C. kimlik numarası | String |
-| Email | E-posta adresi | String |
-| Phone | Telefon numarası | String |
-| Birth Date | Doğum tarihi | Date |
-| Created Date | Kayıt tarihi | DateTime |
+| CSV Alanı    | Domain Tipi    | Zorunlu | Unique |
+|--------------|----------------|:-------:|:------:|
+| Customer ID  | string         | Evet    | Evet   |
+| First Name   | string         | Evet    | Hayır  |
+| Last Name    | string         | Evet    | Hayır  |
+| National ID  | NationalId     | Evet    | Evet   |
+| Email        | Email          | Evet    | Evet   |
+| Phone        | PhoneNumber?   | Hayır   | Hayır  |
+| Birth Date   | DateOnly?      | Hayır   | Hayır  |
+| Created Date | DateTimeOffset | Evet    | Hayır  |
+
 **Önemli veri modeli kararları:**
 
 - Customer ID ve National ID sayısal işlem yapılmayacak tanımlayıcılar olarak string saklanacaktır.
 
-- Başındaki sıfırlar korunacaktır.
+- Customer ID değerinin başındaki sıfırlar korunacaktır.
+
+- National ID değeri sıfır ile başlayamaz.
+
+- Customer entity'sinin teknik Id alanı UUID v7 olarak üretilecektir.
 
 - CSV kolon sırası ve başlıkları kontrol edilecektir.
 
@@ -160,7 +223,7 @@ CSV dosyalarının aşağıdaki kolonları içerdiği varsayılacaktır:
 
 - Virgül ve noktalı virgül gibi delimiter farklılıkları değerlendirilecektir.
 
-Kesin tarih formatı ve telefon standardı geliştirme öncesinde belirlenecektir.
+Kesin CSV tarih formatları ve delimiter politikası ADR-003 kapsamında belirlenecektir.
 ## **3.4. İşlem Takibi**
 Sistem her import işlemini takip edebilmelidir.
 
@@ -168,11 +231,12 @@ Desteklenecek durumlar:
 
 | **Status** | **Açıklama** |
 | :---: | :---: |
-| Pending | İşlem kuyruğa alınmış, henüz başlamamış |
-| Processing | Dosya işleniyor |
-| Completed | Bütün kayıtlar başarıyla işlendi |
-| Partially Completed | Başarılı ve hatalı kayıtlar mevcut |
-| Failed | İşlem teknik veya sistemsel hata nedeniyle tamamlanamadı |
+| Pending | Dosya kabul edilmiş, henüz işleme başlanmamış. |
+| Processing | Dosya işleniyor veya kurtarma sürecinde. |
+| Completed | Bütün kayıtlar başarıyla işlendi. |
+| Partially Completed | Bütün kayıtlar değerlendirilmiş ancak hatalı veya mükerrer kayıtlar mevcut. |
+| Failed | İşlem giderilemeyen bir hata nedeniyle tamamlanamamış. |
+
 Completed ve Partially Completed durumları ayrıştırılmalıdır.
 
 Örneğin:
@@ -183,7 +247,38 @@ Completed ve Partially Completed durumları ayrıştırılmalıdır.
 
 - Dosyanın okunamaması veya işin tamamlanamaması → Failed
 
-Mükerrer kayıtların nasıl sayılacağı ayrıca tanımlanacaktır. Önerilen yaklaşımda mükerrer kayıtlar başarılı yeni insert olarak sayılmayacak ve ayrı sayaçta tutulacaktır.
+Mükerrer kayıtlar başarılı yeni insert olarak sayılmayacak, DuplicateRows sayacına dahil edilecek ve kullanıcıya raporlanacaktır.
+
+Her CSV kaydı SuccessfulRows, FailedRows veya DuplicateRows sayaçlarından yalnızca birine dahil edilecektir.
+
+
+### Progress Tracking
+
+İşlem ilerlemesi PostgreSQL üzerinde kalıcı olarak tutulacaktır.
+
+Temel sayaç tutarlılığı:
+
+ProcessedRows = SuccessfulRows + FailedRows + DuplicateRows
+
+İlerleme yüzdesi ProcessedRows ve TotalRows değerleri üzerinden
+hesaplanacaktır. Veritabanında ayrı bir kolon olarak tutulmayacaktır.
+
+TotalRows henüz bilinmiyorsa ProgressPercentage null olacaktır.
+
+İlerleme yüzdesinin %100 olması tek başına işlemin tamamlandığı anlamına gelmez. Nihai durum Status üzerinden takip edilir.
+
+Sayaçlar ve checkpoint bilgileri batch bazında güncellenecektir.
+
+Kullanıcı tarayıcıyı veya bilgisayarını kapatsa bile
+arka plan işlemi devam edecektir.
+
+İşlem durumu REST API üzerinden polling yöntemiyle takip edilecektir.
+
+SignalR ilk sürüm kapsamında kullanılmayacaktır.
+
+Bütün kayıtları geçersiz olan ancak işlenmesi tamamlanan bir dosya
+PartiallyCompleted olarak değerlendirilecektir.
+
 ## **3.5. Hata ve Raporlama Yönetimi**
 Her hatalı kayıt için aşağıdaki bilgiler tutulacaktır:
 
@@ -218,6 +313,27 @@ Ayrıca işlem sonunda aşağıdaki bilgileri içeren bir özet oluşturulmalıd
 - Toplam işlem süresi
 
 - İşlem durumu
+
+Her hatalı veya mükerrer CSV kaydı için bir ImportError
+kaydı oluşturulacaktır.
+
+Bir ImportError kaydı birden fazla ImportErrorDetail
+içerebilecektir.
+
+Hata türleri:
+
+- Validation
+- Duplicate
+
+Bir CSV kaydında birden fazla validasyon hatası bulunması,
+FailedRows sayacının birden fazla artırılmasına neden olmayacaktır.
+
+RowNumber, CSV başlığı hariç 1'den başlayan mantıksal
+kayıt numarasını temsil edecektir.
+
+OriginalRowData hassas müşteri verileri içerebileceğinden
+kontrolsüz şekilde loglanmayacaktır.
+
 # **4. Non-Functional Requirements**
 
 
@@ -369,11 +485,22 @@ Staging katmanı sayesinde duplicate kontrolü, veri karşılaştırması ve mer
 
 **Kayıt seviyesi:**
 
-- Customer ID üzerinden duplicate kontrolü.
+- Customer ID üzerinden global duplicate kontrolü.
 
-- Veritabanı UNIQUE constraint.
+- National ID üzerinden global duplicate kontrolü.
 
-- Aynı kaydın eşzamanlı eklenmesine karşı koruma.
+- Normalize edilmiş Email üzerinden global duplicate kontrolü.
+
+- Her üç alan için bağımsız UNIQUE constraint.
+
+- Eşzamanlı insert işlemlerine karşı veritabanı seviyesinde koruma.
+
+- Mevcut müşteri kayıtlarının korunması.
+
+- Import sırasında otomatik Upsert yapılmaması.
+
+- Mükerrer kayıtların ayrı sayaç ve hata raporuyla takip edilmesi.
+
 ## **8.2. Retry**
 Geçici bağlantı ve veritabanı hatalarında kontrollü retry uygulanacaktır.
 
@@ -385,7 +512,9 @@ Her başarılı batch sonrasında ilerleme bilgisi saklanacaktır.
 
 Worker yeniden başladığında son başarılı batch üzerinden devam edecektir.
 
-Batch verisi ve checkpoint güncellemesi mümkün olduğunca aynı veritabanı transaction'ı içerisinde gerçekleştirilecektir.
+Batch kapsamındaki müşteri kayıtları, hata kayıtları, işlem sayaçları ve checkpoint güncellemesi aynı veritabanı transaction'ı içerisinde gerçekleştirilecektir.
+
+Transaction başarısız olduğunda ilgili batch'e ait tüm değişiklikler rollback edilecektir.
 
 RabbitMQ ACK işlemi kalıcı işlem durumu güvence altına alındıktan sonra yapılacaktır.
 ## **8.4. Transaction Management**
@@ -427,17 +556,24 @@ Kontrolsüz paralellikten kaçınılacaktır.
 | StagingCustomers | Geçici aktarım kayıtları |
 | ImportErrors | Hatalı satırlar |
 | OutboxMessages | Güvenilir mesaj gönderimi |
+
+
 Önemli veritabanı kararları:
 
-- Customer ID için benzersizlik kuralı.
+- Teknik primary key alanları PostgreSQL UUID tipinde olacaktır.
+- Yeni entity kimlikleri UUID v7 olarak üretilecektir.
+- Customers.CustomerId global UNIQUE olacaktır.
+- Customers.NationalId global UNIQUE olacaktır.
+- Customers.Email global UNIQUE olacaktır.
+- ImportJobs.ProcessNumber UNIQUE olacaktır.
+- ProcessNumber üretiminde PostgreSQL Sequence kullanılacaktır.
+- NationalId VARCHAR(11) olarak saklanacaktır.
+- Phone VARCHAR(13) olarak saklanacaktır.
+- Tarih ve saat bilgileri UTC olarak yönetilecektir.
+- BirthDate DATE tipinde saklanacaktır.
+- Alan uzunlukları Domain ve veritabanı arasında tutarlı olacaktır.
+- Transaction ve concurrency kontrolleri uygulanacaktır.
 
-- National ID için benzersizlik kuralının iş gereksinimine göre belirlenmesi.
-
-- ImportJob ilişkilerinin tanımlanması.
-
-- Sorgu performansı için uygun indexler.
-
-- Transaction ve concurrency kontrolleri.
 # **11. API Tasarımı**
 Önerilen REST endpoint'leri:
 
@@ -612,8 +748,8 @@ Arayüz zorunlu değildir. Öncelik backend kalitesi ve gereksinimlerin eksiksiz
 
 | **ADR** | **Konu** | **Durum** |
 | :---: | :---: | :---: |
-| ADR-001 | Clean Architecture | Proposed |
-| ADR-002 | RabbitMQ | Proposed |
+| ADR-001 | Clean Architecture | Accepted |
+| ADR-002 | RabbitMQ | Accepted |
 | ADR-003 | Streaming CSV Processing | Proposed |
 | ADR-004 | Batch Processing | Proposed |
 | ADR-005 | PostgreSQL COPY / Npgsql | Proposed |
@@ -624,7 +760,7 @@ Arayüz zorunlu değildir. Öncelik backend kalitesi ve gereksinimlerin eksiksiz
 | ADR-010 | Parallel Processing | Proposed |
 | ADR-011 | Transactional Outbox | Proposed |
 | ADR-012 | Checkpoint & Recovery | Proposed |
-| ADR-013 | Identifier Strategy | Proposed |
+| ADR-013 | Identifier Strategy | Accepted |
 # **16. Development Roadmap**
 
 
@@ -646,30 +782,28 @@ Arayüz zorunlu değildir. Öncelik backend kalitesi ve gereksinimlerin eksiksiz
 | 14 | Load ve Performance Tests |
 | 15 | Docker, README ve API Documentation |
 | 16 | Bonus UI (opsiyonel) |
+
 # **17. Açık Mimari Sorular ve Varsayımlar**
-Kodlamaya başlamadan önce aşağıdaki konular netleştirilecektir:
 
-1. Customer ID sistem genelinde mi yoksa veri kaynağı bazında mı benzersiz?
+| Mimari Soru | Karar |
+|-------------|-------|
+| Customer ID benzersizliği | Global UNIQUE |
+| National ID benzersizliği | Global UNIQUE |
+| Email benzersizliği | Global UNIQUE |
+| Email normalizasyonu | Trim + domain lowercase |
+| Aynı müşterinin tekrar gelmesi | Mevcut kayıt korunur |
+| Aynı dosyanın tekrar yüklenmesi | Açık - ADR-006 |
+| Maksimum hata raporlama boyutu | Açık |
+| CSV tarih formatları | Açık - ADR-003 |
+| CSV delimiter politikası | Açık - ADR-003 |
+| Telefon numarası standardı | Türkiye / E.164 biçimi |
+| Maksimum dosya boyutu | Açık |
+| Kısmi başarı kabulü | Evet |
+| Import iptal özelliği | Açık |
+| Boş CSV dosyası politikası | Açık - ADR-003 |
 
-2. National ID için global benzersizlik zorunlu mu?
+Açık konular ilgili geliştirme aşamalarında kesinleştirilecek ve mimari karar kayıtlarına yansıtılacaktır.
 
-3. Aynı müşteri tekrar geldiğinde kayıt reddedilecek mi, güncellenecek mi?
-
-4. Aynı dosyanın tekrar yüklenmesine izin verilecek mi?
-
-5. Hatalı kayıtlar için maksimum raporlama boyutu ne olacak?
-
-6. CSV tarih formatı ne olacak?
-
-7. Telefon numarası hangi standarda göre doğrulanacak?
-
-8. Dosya boyutu için üst sınır ne olacak?
-
-9. Bir dosya içerisinde kısmi başarı kabul edilecek mi?
-
-10. Kullanıcılar devam eden import işlemlerini iptal edebilecek mi?
-
-Bu soruların cevapları iş kurallarına ve mimari kararlara yansıtılacaktır.
 # **18. Proje Geliştirme Prensibi**
 Bu proje yalnızca teknik gereksinimleri karşılamak amacıyla geliştirilmeyecektir.
 
@@ -695,12 +829,12 @@ Her geliştirme aşamasında:
 
 **Temel hedef:** Projeyi geliştiren kişinin kullanılan tüm teknolojilere, mimari kararlara, veri akışına ve test senaryolarına teknik olarak hakim olması.
 
+---
+
 **Project:** Customer Data Import Platform (CDIP)
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Status:** Requirements Analysis & Architecture Design
+**Status:** Architecture Design & Implementation
 
-**Next Milestone:** ADR-001 – Clean Architecture Decision
-
-
+**Next Milestone:** Database Design

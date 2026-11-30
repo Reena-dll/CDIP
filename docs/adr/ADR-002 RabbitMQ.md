@@ -1,6 +1,6 @@
 # ADR-002: RabbitMQ
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 30.11.2026
 - **Related ADRs:** ADR-001, ADR-006, ADR-008, ADR-011, ADR-012
 

@@ -1,102 +1,162 @@
-# ADR-013: Kimliklendirme Stratejisi (Identifier Strategy)
+# ADR-013: Identifier Strategy
 
-- **Durum:** Önerildi (Proposed)
-- **Tarih:** 30.11.2026
+- **Status:** Accepted
+- **Date:** 30.11.2026
+- **Decision Owners:** CDIP Project
+- **Related ADRs:** ADR-001, ADR-006, ADR-007, ADR-009, ADR-010
 
-## 1. Bağlam (Context)
+## 1. Context (Bağlam)
 
-Sistemdeki veritabanı tablolarının ve müşteri kayıtlarının tutarlı bir şekilde kimliklendirilmesi gerekmektedir.
+CDIP projesi, farklı CSV dosyalarından gelen yüksek hacimli müşteri kayıtlarını merkezi bir veritabanına aktarmayı hedeflemektedir.
 
-Platform, farklı kaynaklardan gelen CSV dosyalarını işleyecektir. Müşteri kayıtlarının farklı import işlemleri ve eş zamanlı çalışan süreçler arasında benzersiz şekilde tanımlanabilmesi gerekmektedir.
+Sistemde teknik entity kimlikleri, kaynak sistemden gelen müşteri numaraları, müşteri benzersizlik alanları ve kullanıcıya gösterilecek işlem numaraları birbirinden ayrılmalıdır.
 
-Bu nedenle hem veritabanı kayıtları hem de müşteri verileri için bir kimliklendirme stratejisi belirlenmelidir.
+Kimlik stratejisi aşağıdaki ihtiyaçları karşılamalıdır:
 
-## 2. Karar (Decision)
+- Entity kimliklerinin benzersiz olması.
+- Dağıtık Worker uygulamalarında bağımsız kimlik üretimi.
+- Yüksek hacimli veri aktarımına uygun veritabanı indeksleme.
+- Mükerrer müşteri kayıtlarının engellenmesi.
+- Eşzamanlı veri aktarımında veri bütünlüğünün korunması.
+- Kullanıcıların import işlemlerini okunabilir işlem numaralarıyla takip edebilmesi.
 
-Aşağıdaki yaklaşımın benimsenmesi önerilmektedir:
+## 2. Decision (Karar)
 
-- Veritabanındaki tüm ana tabloların Primary Key alanlarında UUID kullanılacaktır.
-- UUID üretiminde zaman sıralı yapısı nedeniyle UUID v7 tercih edilecektir.
-- Müşteri kayıtlarının benzersizliğini belirlemek için NationalID alanı kullanılacaktır.
-- NationalID alanı Türkiye Cumhuriyeti Kimlik Numarasını (TCKN) temsil edecektir.
-- NationalID alanı PostgreSQL üzerinde VARCHAR(11) tipinde tutulacaktır.
-- NationalID alanına UNIQUE constraint uygulanacaktır.
-- CustomerID alanı, verinin geldiği kaynak sistemin müşteri numarasını temsil edecektir. Global müşteri kimliği olarak kullanılmayacaktır.
+### 2.1. Technical Identifiers
 
-## 3. Değerlendirilen Alternatifler (Alternatives Considered)
+Sistemdeki entity primary key alanları UUID tipinde olacaktır.
 
-### Alternatif 1: BIGINT Auto-Increment
+- .NET veri tipi: Guid
+- PostgreSQL veri tipi: UUID
+- UUID versiyonu: Version 7
 
-Veritabanı tarafından otomatik artan sayısal ID üretilmesi.
+Yeni entity kimlikleri .NET tarafından Guid.CreateVersion7() kullanılarak üretilecektir.
 
-**Avantajları:**
-- Daha az depolama alanı kullanır.
-- İndeksleme açısından verimli olabilir.
-- Okunması ve takip edilmesi kolaydır.
+UUID v7, zaman sıralaması özelliği sayesinde rastgele UUID v4 kullanımına kıyasla indeks yerelliğini iyileştirme potansiyeline sahiptir.
 
-**Dezavantajları:**
-- ID üretimi veritabanına bağımlıdır.
-- Dağıtık sistemlerde merkezi ID üretimi gerektirir.
-- Farklı sistemlerden gelen kayıtların birleştirilmesinde ek koordinasyon gerekebilir.
+Gerçek performans kazanımları performans testleriyle değerlendirilecektir.
 
-### Alternatif 2: UUID v4
+### 2.2. Customer Identity Strategy
 
-Rastgele UUID üretilmesi.
+Customer entity'sinin teknik kimliği ile müşteri benzersizlik alanları birbirinden ayrılacaktır.
 
-**Avantajları:**
-- Uygulama tarafında bağımsız olarak üretilebilir.
-- Dağıtık sistemlerde kullanılabilir.
+| Alan | Görev | Benzersizlik |
+|---|---|---|
+| Id | Teknik primary key | Global |
+| CustomerId | Kaynak müşteri numarası | Global |
+| NationalId | T.C. kimlik numarası | Global |
+| Email | Normalize edilmiş e-posta adresi | Global |
 
-**Dezavantajları:**
-- Rastgele üretildiği için indeks yerelliği UUID v7'ye göre daha zayıftır.
+CustomerId, NationalId ve Email alanları için birbirinden bağımsız UNIQUE constraint tanımlanacaktır.
 
-### Alternatif 3: NationalID Alanını Primary Key Olarak Kullanmak
+CustomerId ve NationalId değerleri sayısal veri tipi yerine string olarak saklanacaktır.
 
-TCKN değerinin doğrudan Customers tablosunun Primary Key alanı olması.
+NationalId alanı VARCHAR(11), CustomerId alanı VARCHAR(50), Email alanı VARCHAR(254) olarak tanımlanacaktır.
 
-**Avantajları:**
-- Ek bir müşteri kimliği üretmeye gerek kalmaz.
-- Müşteri benzersizliği doğrudan sağlanabilir.
+Email değerinde baştaki ve sondaki boşluklar temizlenecek, yalnızca domain kısmı küçük harfe dönüştürülecektir.
 
-**Dezavantajları:**
-- Hassas kişisel verinin tüm ilişkilerde ve yabancı anahtarlarda kullanılmasına neden olur.
-- İş anahtarı ile teknik kayıt kimliğini birbirine bağlar.
-- İleride farklı müşteri türlerinin sisteme eklenmesini zorlaştırabilir.
+Benzersizlik kontrolü belirlenen normalizasyon ve karşılaştırma kurallarıyla tutarlı olacaktır.
 
-## 4. Kararın Sonuçları (Consequences)
+### 2.3. Import Process Number
 
-**Olumlu sonuçlar:**
-- UUID değerleri veritabanından bağımsız olarak üretilebilir.
-- Dağıtık ve eş zamanlı işlem senaryolarına uygun bir kimliklendirme yaklaşımı sağlanır.
-- UUID v7, UUID v4'e kıyasla indeks yerelliği açısından avantaj sağlayabilir.
-- Müşteri benzersizliği veritabanı seviyesinde garanti altına alınır.
-- Teknik kayıt kimliği ile iş anahtarı birbirinden ayrılmış olur.
+Her ImportJob kaydı teknik UUID kimliğinin yanında kullanıcıya gösterilecek ayrı bir ProcessNumber değerine sahip olacaktır.
 
-**Olumsuz sonuçlar:**
-- UUID değerleri BIGINT'e göre daha fazla depolama alanı kullanır.
-- UUID indeksleri daha büyük olabilir.
-- UUID değerlerinin okunması ve manuel takibi sayısal ID'lere göre daha zordur.
-- NationalID hassas kişisel veri olduğundan erişim, saklama ve loglama süreçlerinde ek güvenlik önlemleri gerekir.
+Örnek:
 
-## 5. Teknik Uygulama Notları (Technical Notes)
+IMP-20261130-000001
 
-| Alan | Kullanılacak Teknoloji / Tip |
-|---|---|
-| PostgreSQL Primary Key | UUID |
-| .NET karşılığı | Guid |
-| UUID sürümü | UUID v7 |
-| NationalID | VARCHAR(11) |
-| NationalID kısıtı | UNIQUE |
-| CustomerID | Kaynak sistem müşteri numarası |
+İşlem numarası aşağıdaki bileşenlerden oluşacaktır:
 
-UUID üretimi .NET tarafında `Guid.CreateVersion7()` ile gerçekleştirilebilir.
+- IMP: Import işlemi ön eki.
+- YYYYMMDD: İşlemin UTC oluşturulma tarihi.
+- Sequence Number: PostgreSQL Sequence tarafından üretilen numara.
 
-NationalID değerleri loglarda açık şekilde tutulmayacak ve gerekli API yanıtlarında maskelenecektir.
+Sequence günlük olarak sıfırlanmayacaktır.
 
-TCKN doğrulaması sırasında uzunluk, rakam kontrolü ve algoritmik kontrol uygulanacaktır. Bu kontroller numaranın gerçek bir kişiye tahsis edildiğini kanıtlamaz.
+Sayısal bölüm minimum altı basamak olarak gösterilecektir. Daha büyük değerlerin kullanımına izin verilecektir.
 
-## 6. Referanslar (References)
+Sequence değerleri arasında boşluk bulunması kabul edilebilir.
 
-- RFC 9562 – Universally Unique IDentifiers (UUIDs)
-- PostgreSQL – UUID Data Type Documentation
-- .NET – Guid Documentation
+ProcessNumber alanı PostgreSQL UNIQUE constraint ile korunacaktır.
+
+Sequence üretim sorumluluğu Infrastructure katmanında olacaktır. Domain katmanı doğrudan PostgreSQL bağımlılığı içermeyecektir.
+
+### 2.4. Duplicate Customer Policy
+
+CustomerId, NationalId veya normalize edilmiş Email alanlarından herhangi birinin mevcut bir müşteriyle çakışması durumunda gelen kayıt mükerrer olarak değerlendirilecektir.
+
+- Mevcut müşteri kaydı korunacaktır.
+- Otomatik güncelleme veya Upsert yapılmayacaktır.
+- Gelen kayıt DuplicateRows sayacına dahil edilecektir.
+- Mükerrerlik nedeni hata raporunda belirtilecektir.
+
+Benzersizlik kontrolü hem CSV dosyası içerisinde hem de merkezi veritabanında uygulanacaktır.
+
+Eşzamanlı insert işlemlerinde nihai veri bütünlüğü PostgreSQL UNIQUE constraint mekanizmasıyla korunacaktır.
+
+Müşteri güncelleme işlemleri gelecekte ayrı bir use case olarak değerlendirilecektir.
+
+## 3. Alternatives Considered (Değerlendirilen Alternatifler)
+
+### Auto Increment Integer / BigInt
+
+Küçük indeks boyutu ve sıralı kimlik üretimi açısından avantajlıdır. Ancak teknik entity kimlikleri için veritabanından bağımsız kimlik üretimi tercih edilmiştir.
+
+### UUID Version 4
+
+Dağıtık sistemlerde bağımsız kimlik üretimini destekler. Ancak rastgele yapısı nedeniyle UUID v7'ye kıyasla indeks yerelliği açısından dezavantaj oluşturabilir.
+
+### UUID Version 7
+
+Dağıtık kimlik üretimini ve zaman sıralamasını desteklediği için teknik primary key stratejisi olarak tercih edilmiştir.
+
+### UUID'nin Kullanıcı İşlem Numarası Olarak Kullanılması
+
+Ek bir alan gerektirmemesi avantajdır. Ancak okunabilirlik ve kullanıcı destek süreçleri nedeniyle ayrı ProcessNumber alanı tercih edilmiştir.
+
+### NationalId'nin Primary Key Olarak Kullanılması
+
+Müşteri benzersizliğini sağlayabilir. Ancak hassas kişisel verinin teknik entity kimliği olarak kullanılmasına neden olacağı için tercih edilmemiştir.
+
+## 4. Consequences (Sonuçlar)
+
+### Positive Consequences
+
+- Teknik kimlik ile iş kimliği birbirinden ayrılır.
+- Entity kimlikleri veritabanından bağımsız olarak üretilebilir.
+- UUID v7 ile indeks yerelliği iyileştirilebilir.
+- Mükerrer müşteri kayıtları engellenir.
+- Kullanıcılar okunabilir işlem numaralarıyla import işlemlerini takip edebilir.
+- Eşzamanlı veri aktarımında veri bütünlüğü korunabilir.
+
+### Negative Consequences
+
+- UUID alanları integer primary key alanlarına göre daha fazla depolama alanı kullanır.
+- Ek UNIQUE indeksler insert işlemlerinde ilave maliyet oluşturur.
+- ProcessNumber üretimi için PostgreSQL Sequence yönetimi gereklidir.
+- Sequence değerlerinde boşluklar oluşabilir.
+- Mükerrerlik kontrolleri ve normalizasyon kurallarının bütün veri işleme süreçlerinde tutarlı uygulanması gerekir.
+- Hassas müşteri bilgilerinin korunması için ek güvenlik kontrolleri gereklidir.
+
+## 5. Technical Notes (Teknik Notlar)
+
+- CustomerId ve NationalId değerleri sayısal işlem amacıyla kullanılmayacaktır.
+- NationalId doğrulaması checksum algoritmasını içerecektir.
+- NationalId doğrulaması gerçek kişi kimliği doğrulaması anlamına gelmez.
+- NationalId ve Email gibi hassas bilgiler kontrolsüz şekilde loglanmayacaktır.
+- Entity kimliği ile kullanıcıya gösterilen işlem numarası birbirinden bağımsızdır.
+- UUID v7 ve ProcessNumber yetkilendirme mekanizması olarak kullanılmayacaktır.
+- Mükerrer kayıt kontrolü için satır başına ayrı veritabanı sorgusu yapılmasından kaçınılacaktır.
+- Staging, batch processing ve veritabanı constraint mekanizmaları birlikte değerlendirilecektir.
+- Physical database mapping, UNIQUE constraint ve Sequence implementasyonları Infrastructure aşamasında gerçekleştirilecektir.
+
+## 6. References (Referanslar)
+
+- RFC 9562 — Universally Unique IDentifiers (UUIDs)
+- Microsoft .NET — Guid.CreateVersion7
+- PostgreSQL — UUID Data Type
+- PostgreSQL — Sequence Functions
+- PostgreSQL — Unique Constraints
+- ADR-006: Idempotency
+- ADR-009: Staging Table
+- ADR-010: Parallel Processing

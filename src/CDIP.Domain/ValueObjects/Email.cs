@@ -5,6 +5,8 @@ namespace CDIP.Domain.ValueObjects;
 
 public sealed record Email
 {
+    public const int MaxLength = 254;
+
     public string Value { get; }
 
     private Email(string value)
@@ -34,6 +36,9 @@ public sealed record Email
 
         value = value.Trim();
 
+        if (value.Length > MaxLength)
+            return false;
+
         if (!MailAddress.TryCreate(value, out var mailAddress))
             return false;
 
@@ -45,7 +50,13 @@ public sealed record Email
             return false;
         }
 
-        email = new Email(value);
+        int separatorIndex = value.LastIndexOf('@');
+
+        string localPart = value[..separatorIndex];
+        string domainPart = value[(separatorIndex + 1)..]
+            .ToLowerInvariant();
+
+        email = new Email($"{localPart}@{domainPart}");
 
         return true;
     }

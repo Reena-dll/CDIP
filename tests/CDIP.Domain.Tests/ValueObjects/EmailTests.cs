@@ -10,6 +10,8 @@ public sealed class EmailTests
     [InlineData("customer.name@example.com", "customer.name@example.com")]
     [InlineData("customer+test@example.com", "customer+test@example.com")]
     [InlineData(" Customer@example.com ", "Customer@example.com")]
+    [InlineData("Customer@EXAMPLE.COM", "Customer@example.com")]
+    [InlineData(" Customer@Example.COM ", "Customer@example.com")]
     public void TryCreate_WithValidValue_ShouldReturnEmail(
         string input,
         string expected)
@@ -75,5 +77,42 @@ public sealed class EmailTests
 
         Assert.Equal("[REDACTED]", result);
         Assert.DoesNotContain(email.Value, result);
+    }
+
+    [Theory]
+    [InlineData(253, true)]
+    [InlineData(254, true)]
+    [InlineData(255, false)]
+    public void TryCreate_WithDifferentLengths_ShouldValidate(
+    int length,
+    bool expectedResult)
+    {
+        // Arrange
+        string domain =
+            $"{new string('a', 63)}." +
+            $"{new string('b', 63)}." +
+            $"{new string('c', 63)}";
+
+        int localPartLength = length - domain.Length - 1;
+
+        string input =
+            $"{new string('a', localPartLength)}@{domain}";
+
+        // Act
+        var result = Email.TryCreate(input, out var email);
+
+        // Assert
+        Assert.Equal(length, input.Length);
+        Assert.Equal(expectedResult, result);
+
+        if (expectedResult)
+        {
+            Assert.NotNull(email);
+            Assert.Equal(input, email.Value);
+        }
+        else
+        {
+            Assert.Null(email);
+        }
     }
 }

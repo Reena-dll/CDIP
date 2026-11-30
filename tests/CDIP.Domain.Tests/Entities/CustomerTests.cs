@@ -12,13 +12,14 @@ public sealed class CustomerTests
     private static readonly DateTimeOffset CreatedDate =
         new(2020, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
+    private static readonly DateTimeOffset ValidationTime =
+        new(2026, 11, 30, 18, 0, 0, TimeSpan.Zero);
+
     [Fact]
     public void Constructor_WithValidArguments_ShouldCreateCustomer()
     {
-        // Arrange & Act
         var customer = CreateCustomer();
 
-        // Assert
         Assert.NotEqual(Guid.Empty, customer.Id);
         Assert.Equal(7, customer.Id.Version);
 
@@ -29,41 +30,40 @@ public sealed class CustomerTests
         Assert.Equal("10000000146", customer.NationalId.Value);
         Assert.Equal("customer@example.com", customer.Email.Value);
 
-        Assert.Equal("+905551234567", customer.Phone);
+        Assert.Equal("+905551234567", customer.Phone!.Value);
         Assert.Equal(BirthDate, customer.BirthDate);
         Assert.Equal(CreatedDate, customer.CreatedDate);
-        Assert.Equal(TimeSpan.Zero, customer.CreatedDate.Offset);
     }
 
     [Fact]
     public void Constructor_WithWhitespace_ShouldTrimValues()
     {
-        // Arrange & Act
         var customer = CreateCustomer(
-            customerId: "  CUS-000001  ",
-            firstName: "  Test  ",
-            lastName: "  Customer  ",
-            phone: "  +905551234567  ");
+            customerId: " CUS-000001 ",
+            firstName: " Test ",
+            lastName: " Customer ");
 
-        // Assert
         Assert.Equal("CUS-000001", customer.CustomerId);
         Assert.Equal("Test", customer.FirstName);
         Assert.Equal("Customer", customer.LastName);
-        Assert.Equal("+905551234567", customer.Phone);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
-    public void Constructor_WithEmptyPhone_ShouldSetPhoneToNull(
-        string? phone)
+    [Fact]
+    public void Constructor_WithMissingOptionalFields_ShouldSucceed()
     {
-        // Act
-        var customer = CreateCustomer(phone: phone);
+        var customer = new Customer(
+            customerId: "CUS-000001",
+            firstName: "Test",
+            lastName: "Customer",
+            nationalId: NationalId.Create("10000000146"),
+            email: Email.Create("customer@example.com"),
+            phone: null,
+            birthDate: null,
+            createdDate: CreatedDate,
+            validationTime: ValidationTime);
 
-        // Assert
         Assert.Null(customer.Phone);
+        Assert.Null(customer.BirthDate);
     }
 
     [Theory]
@@ -80,7 +80,6 @@ public sealed class CustomerTests
         string fieldName,
         string? invalidValue)
     {
-        // Act
         var exception = Assert.ThrowsAny<ArgumentException>(() =>
             CreateCustomer(
                 customerId: fieldName == "customerId"
@@ -95,7 +94,6 @@ public sealed class CustomerTests
                     ? invalidValue!
                     : "Customer"));
 
-        // Assert
         Assert.Equal(fieldName, exception.ParamName);
     }
 
@@ -104,14 +102,15 @@ public sealed class CustomerTests
     {
         var exception = Assert.Throws<ArgumentNullException>(() =>
             new Customer(
-                customerId: "CUS-000001",
-                firstName: "Test",
-                lastName: "Customer",
-                nationalId: null!,
-                email: Email.Create("customer@example.com"),
-                phone: null,
-                birthDate: BirthDate,
-                createdDate: CreatedDate));
+                "CUS-000001",
+                "Test",
+                "Customer",
+                null!,
+                Email.Create("customer@example.com"),
+                null,
+                BirthDate,
+                CreatedDate,
+                ValidationTime));
 
         Assert.Equal("nationalId", exception.ParamName);
     }
@@ -121,23 +120,133 @@ public sealed class CustomerTests
     {
         var exception = Assert.Throws<ArgumentNullException>(() =>
             new Customer(
-                customerId: "CUS-000001",
-                firstName: "Test",
-                lastName: "Customer",
-                nationalId: NationalId.Create("10000000146"),
-                email: null!,
-                phone: null,
-                birthDate: BirthDate,
-                createdDate: CreatedDate));
+                "CUS-000001",
+                "Test",
+                "Customer",
+                NationalId.Create("10000000146"),
+                null!,
+                null,
+                BirthDate,
+                CreatedDate,
+                ValidationTime));
 
         Assert.Equal("email", exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData("customerId", 50, true)]
+    [InlineData("customerId", 51, false)]
+    [InlineData("firstName", 100, true)]
+    [InlineData("firstName", 101, false)]
+    [InlineData("lastName", 100, true)]
+    [InlineData("lastName", 101, false)]
+    public void Constructor_WithDifferentFieldLengths_ShouldValidate(
+        string fieldName,
+        int length,
+        bool isValid)
+    {
+        string value = new('A', length);
+
+        Func<Customer> action = () => CreateCustomer(
+            customerId: fieldName == "customerId"
+                ? value
+                : "CUS-000001",
+
+            firstName: fieldName == "firstName"
+                ? value
+                : "Test",
+
+            lastName: fieldName == "lastName"
+                ? value
+                : "Customer");
+
+        if (isValid)
+        {
+            var customer = action();
+
+            string actualValue = fieldName switch
+            {
+                "customerId" => customer.CustomerId,
+                "firstName" => customer.FirstName,
+                "lastName" => customer.LastName,
+                _ => throw new InvalidOperationException()
+            };
+
+            Assert.Equal(value, actualValue);
+        }
+        else
+        {
+            var exception =
+                Assert.Throws<ArgumentOutOfRangeException>(
+                    () => { action(); });
+
+            Assert.Equal(fieldName, exception.ParamName);
+        }
+    }
+
+    [Fact]
+    public void Constructor_WithFutureBirthDate_ShouldThrow()
+    {
+        var futureBirthDate = DateOnly.FromDateTime(
+            ValidationTime.UtcDateTime.AddDays(1));
+
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            CreateCustomer(birthDate: futureBirthDate));
+
+        Assert.Equal("birthDate", exception.ParamName);
+    }
+
+    [Fact]
+    public void Constructor_WithFutureCreatedDate_ShouldThrow()
+    {
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            CreateCustomer(
+                createdDate: ValidationTime.AddDays(1)));
+
+        Assert.Equal("createdDate", exception.ParamName);
+    }
+
+    [Fact]
+    public void Constructor_WithCreatedDateBeforeBirthDate_ShouldThrow()
+    {
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            CreateCustomer(
+                createdDate: new DateTimeOffset(
+                    1990, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+
+        Assert.Equal("createdDate", exception.ParamName);
+    }
+
+    [Fact]
+    public void Constructor_WithCreatedDateOnBirthDate_ShouldSucceed()
+    {
+        var createdDate = new DateTimeOffset(
+            1995, 5, 15, 12, 0, 0, TimeSpan.Zero);
+
+        var customer = CreateCustomer(createdDate: createdDate);
+
+        Assert.Equal(BirthDate, customer.BirthDate);
+        Assert.Equal(createdDate, customer.CreatedDate);
+    }
+
+    [Fact]
+    public void Constructor_WithNonUtcCreatedDate_ShouldConvertToUtc()
+    {
+        var localDate = CreatedDate.ToOffset(
+            TimeSpan.FromHours(3));
+
+        var customer = CreateCustomer(createdDate: localDate);
+
+        Assert.Equal(CreatedDate, customer.CreatedDate);
+        Assert.Equal(TimeSpan.Zero, customer.CreatedDate.Offset);
     }
 
     private static Customer CreateCustomer(
         string customerId = "CUS-000001",
         string firstName = "Test",
         string lastName = "Customer",
-        string? phone = "+905551234567")
+        DateOnly? birthDate = null,
+        DateTimeOffset? createdDate = null)
     {
         return new Customer(
             customerId: customerId,
@@ -145,8 +254,9 @@ public sealed class CustomerTests
             lastName: lastName,
             nationalId: NationalId.Create("10000000146"),
             email: Email.Create("customer@example.com"),
-            phone: phone,
-            birthDate: BirthDate,
-            createdDate: CreatedDate);
+            phone: PhoneNumber.Create("05551234567"),
+            birthDate: birthDate ?? BirthDate,
+            createdDate: createdDate ?? CreatedDate,
+            validationTime: ValidationTime);
     }
 }

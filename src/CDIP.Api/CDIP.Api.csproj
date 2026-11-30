@@ -10,4 +10,9 @@
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\CDIP.Application\CDIP.Application.csproj" />
+    <ProjectReference Include="..\CDIP.Infrastructure\CDIP.Infrastructure.csproj" />
+  </ItemGroup>
+
 </Project>

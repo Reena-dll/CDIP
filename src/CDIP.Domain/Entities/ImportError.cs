@@ -71,4 +71,12 @@ public sealed class ImportError
 
         CreatedAt = createdAt.ToUniversalTime();
     }
+
+
+    private ImportError()
+    {
+        OriginalRowData = null!;
+        Details = Array.Empty<ImportErrorDetail>();
+    }
+
 }

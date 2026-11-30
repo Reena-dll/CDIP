@@ -1,4 +1,13 @@
+using CDIP.Infrastructure;
+
 var builder = WebApplication.CreateBuilder(args);
+
+var connectionString =
+    builder.Configuration.GetConnectionString("CDIP")
+    ?? throw new InvalidOperationException(
+        "CDIP connection string is not configured.");
+
+builder.Services.AddInfrastructure(connectionString);
 
 // Add services to the container.
 

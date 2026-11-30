@@ -92,6 +92,13 @@ public sealed class ImportJob // inheritance kullanımı kapalı. Performans kaz
         UpdatedAt = CreatedAt;
     }
 
+    private ImportJob()
+    {
+        ProcessNumber = null!;
+        FileName = null!;
+        FileHash = null!;
+        StorageKey = null!;
+    }
     public void Start(DateTimeOffset startedAt)
     {
         if (Status != ImportJobStatus.Pending)

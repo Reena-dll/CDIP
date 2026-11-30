@@ -96,6 +96,14 @@ public sealed class Customer
         CreatedDate = createdDate.ToUniversalTime();
     }
 
+    private Customer()
+    {
+        CustomerId = null!;
+        FirstName = null!;
+        LastName = null!;
+        NationalId = null!;
+        Email = null!;
+    }
     private static void EnsureMaxLength(
         string value,
         int maxLength,

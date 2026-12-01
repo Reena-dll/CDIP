@@ -8,6 +8,7 @@ public interface IImportBatchWriter
 
     Task<BatchWriteResult> WriteAsync(
         Guid importJobId,
+        Guid leaseToken,
         int batchNumber,
         IReadOnlyList<ImportBatchRow> rows,
         CancellationToken cancellationToken = default);

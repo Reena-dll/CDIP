@@ -148,5 +148,13 @@ public sealed class ImportJobConfiguration
 
         builder.HasIndex(x => x.CreatedAt)
             .HasDatabaseName("ix_import_jobs_created_at");
+
+        builder.Property<Guid?>("LeaseToken")
+            .HasColumnName("lease_token")
+            .HasColumnType("uuid");
+
+        builder.Property<DateTimeOffset?>("LeaseExpiresAt")
+            .HasColumnName("lease_expires_at")
+            .HasColumnType("timestamp with time zone");
     }
 }

@@ -31,6 +31,7 @@ public sealed class ImportBatchWriter : IImportBatchWriter //COPY, staging, dupl
 
     public async Task<BatchWriteResult> WriteAsync(
         Guid importJobId,
+        Guid leaseToken,
         int batchNumber,
         IReadOnlyList<ImportBatchRow> rows,
         CancellationToken cancellationToken = default)
@@ -90,6 +91,13 @@ public sealed class ImportBatchWriter : IImportBatchWriter //COPY, staging, dupl
         var job = jobs.SingleOrDefault()
             ?? throw new InvalidOperationException(
                 "Import job was not found.");
+
+        var leaseTime = await ImportLease.GetDatabaseTimeAsync(db, cancellationToken);
+            ImportLease.EnsureOwner(
+                db,
+                job,
+                leaseToken,
+                leaseTime);
 
         // 2. Check whether the batch was already committed.
 
@@ -199,7 +207,9 @@ public sealed class ImportBatchWriter : IImportBatchWriter //COPY, staging, dupl
 
         // 8. Create import errors.
 
-        var now = _timeProvider.GetUtcNow();
+        var now = ImportLease.GetDomainTime(
+            job,
+            _timeProvider.GetUtcNow());
 
         var errors = new List<ImportError>();
 
@@ -270,6 +280,13 @@ public sealed class ImportBatchWriter : IImportBatchWriter //COPY, staging, dupl
             DuplicateRows = result.DuplicateRows,
             CompletedAt = now
         });
+
+        var renewedAt = await ImportLease.GetDatabaseTimeAsync(db, cancellationToken);          
+            ImportLease.Assign(
+                db,
+                job,
+                leaseToken,
+                renewedAt);
 
         await db.SaveChangesAsync(cancellationToken);
 

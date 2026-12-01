@@ -7,6 +7,10 @@ using CDIP.Infrastructure.Tests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
+using System.Text;
+using CDIP.Infrastructure.Csv;
+using CDIP.Infrastructure.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CDIP.Infrastructure.Tests.Persistence;
 
@@ -18,6 +22,9 @@ public sealed class ImportBatchWriterTests
 
     private readonly PostgreSqlFixture _fixture;
     private readonly ImportBatchWriter _writer;
+
+    private readonly Guid _leaseToken =
+    Guid.CreateVersion7();
 
     public ImportBatchWriterTests(
         PostgreSqlFixture fixture)
@@ -63,6 +70,7 @@ public sealed class ImportBatchWriterTests
 
         var firstResult = await _writer.WriteAsync(
             job.Id,
+             _leaseToken,
             1,
             firstBatch);
 
@@ -76,6 +84,7 @@ public sealed class ImportBatchWriterTests
 
         var replayResult = await _writer.WriteAsync(
             job.Id,
+             _leaseToken,
             1,
             firstBatch);
 
@@ -98,6 +107,7 @@ public sealed class ImportBatchWriterTests
 
         var secondResult = await _writer.WriteAsync(
             job.Id,
+             _leaseToken,
             2,
             secondBatch);
 
@@ -218,6 +228,7 @@ public sealed class ImportBatchWriterTests
             await Assert.ThrowsAsync<PostgresException>(
                 () => _writer.WriteAsync(
                     job.Id,
+                     _leaseToken,
                     1,
                     new[] { validRow, invalidRow }));
 
@@ -272,9 +283,295 @@ public sealed class ImportBatchWriterTests
 
         db.ImportJobs.Add(job);
 
+        db.Entry(job)
+            .Property<Guid?>("LeaseToken")
+            .CurrentValue = _leaseToken;
+
+        db.Entry(job)
+            .Property<DateTimeOffset?>("LeaseExpiresAt")
+            .CurrentValue = DateTimeOffset.UtcNow.AddMinutes(10);
+
         await db.SaveChangesAsync();
 
         return job;
+    }
+
+    [Fact]
+    public async Task Handler_ShouldRecoverAndCompleteImport()
+    {
+        string root = Path.Combine(
+            Path.GetTempPath(),
+            Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            var storage = new LocalFileStorage(
+                root,
+                1024 * 1024);
+
+            const string csv =
+                """
+            Customer ID,First Name,Last Name,National ID,Email,Phone,Birth Date,Created Date
+            REC-A,Test,Customer,10000000450,recovery-a@example.com,,,2020-01-01
+            REC-B,Test,Customer,10000000528,recovery-b@example.com,,,2020-01-01
+            REC-C,Test,Customer,10000000696,recovery-a@example.com,,,2020-01-01
+            REC-D,Test,Customer,10000000764,invalid-email,,,2020-01-01
+            """;
+
+            using var content = new MemoryStream(
+                Encoding.UTF8.GetBytes(csv));
+
+            var storedFile = await storage.SaveAsync(content);
+
+            var job = new ImportJob(
+                processNumber: "IMP-20261201-900003",
+                fileName: "recovery.csv",
+                fileSize: storedFile.FileSize,
+                fileHash: storedFile.FileHash,
+                storageKey: storedFile.StorageKey,
+                createdAt: Now);
+
+            await using (var db = _fixture.CreateDbContext())
+            {
+                db.ImportJobs.Add(job);
+                await db.SaveChangesAsync();
+            }
+
+            var store = new ImportJobProcessingStore(
+                new TestDbContextFactory(_fixture),
+                NullLogger<ImportJobProcessingStore>.Instance);
+
+            // Worker A acquires the import.
+
+            var firstState =
+                (await store.AcquireAsync(job.Id))!;
+
+            await Assert.ThrowsAsync<ImportLeaseException>(
+                () => store.AcquireAsync(job.Id));
+
+            await store.SetTotalRowsAsync(
+                job.Id,
+                firstState.LeaseToken,
+                4);
+
+            // Worker A commits the first batch.
+
+            await _writer.WriteAsync(
+                job.Id,
+                firstState.LeaseToken,
+                1,
+                new[]
+                {
+                CreateRow(
+                    1,
+                    "REC-A",
+                    "10000000450",
+                    "recovery-a@example.com")
+                });
+
+            // Simulate an abandoned, expired lease.
+
+            await using (var db = _fixture.CreateDbContext())
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""
+                UPDATE public.import_jobs
+                SET lease_expires_at =
+                    clock_timestamp() - interval '1 second'
+                WHERE id = {job.Id}
+                """);
+            }
+
+            // Worker B acquires ownership.
+
+            var secondState =
+                (await store.AcquireAsync(job.Id))!;
+
+            Assert.NotEqual(
+                firstState.LeaseToken,
+                secondState.LeaseToken);
+
+            Assert.Equal(1, secondState.ProcessedRows);
+            Assert.Equal(2, secondState.NextBatchNumber);
+
+            // Old worker cannot persist data anymore.
+
+            await Assert.ThrowsAsync<ImportLeaseException>(
+                () => _writer.WriteAsync(
+                    job.Id,
+                    firstState.LeaseToken,
+                    2,
+                    new[]
+                    {
+                    CreateRow(
+                        2,
+                        "REC-B",
+                        "10000000528",
+                        "recovery-b@example.com")
+                    }));
+
+            // Old worker cannot release the new lease.
+
+            await store.ReleaseAsync(
+                job.Id,
+                firstState.LeaseToken);
+
+            await Assert.ThrowsAsync<ImportLeaseException>(
+                () => store.AcquireAsync(job.Id));
+
+            await store.ReleaseAsync(
+                job.Id,
+                secondState.LeaseToken);
+
+            // Resume processing using the real handler.
+
+            var handler = new ImportProcessingHandler(
+                store,
+                storage,
+                new CsvCustomerReader(),
+                new CustomerRowValidator(),
+                _writer);
+
+            await handler.HandleAsync(job.Id);
+
+            // Simulate redelivery after successful completion.
+
+            await handler.HandleAsync(job.Id);
+
+            await using var verificationDb =
+                _fixture.CreateDbContext();
+
+            var savedJob = await verificationDb.ImportJobs
+                .SingleAsync(x => x.Id == job.Id);
+
+            Assert.Equal(
+                ImportJobStatus.PartiallyCompleted,
+                savedJob.Status);
+
+            Assert.Equal(4, savedJob.TotalRows);
+            Assert.Equal(4, savedJob.ProcessedRows);
+            Assert.Equal(2, savedJob.SuccessfulRows);
+            Assert.Equal(1, savedJob.FailedRows);
+            Assert.Equal(1, savedJob.DuplicateRows);
+
+            Assert.Equal(
+                2,
+                await verificationDb.Customers.CountAsync(
+                    x => x.CustomerId.StartsWith("REC-")));
+
+            Assert.Equal(
+                2,
+                await verificationDb.ImportErrors.CountAsync(
+                    x => x.ImportJobId == job.Id));
+
+            Assert.Equal(
+                2,
+                await verificationDb.ImportBatches.CountAsync(
+                    x => x.ImportJobId == job.Id));
+
+            Assert.Null(
+                verificationDb.Entry(savedJob)
+                    .Property<Guid?>("LeaseToken")
+                    .CurrentValue);
+
+            Assert.Null(
+                verificationDb.Entry(savedJob)
+                    .Property<DateTimeOffset?>("LeaseExpiresAt")
+                    .CurrentValue);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Handler_WithInvalidHeader_ShouldFailImport()
+    {
+        string root = Path.Combine(
+            Path.GetTempPath(),
+            Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            var storage = new LocalFileStorage(
+                root,
+                1024 * 1024);
+
+            const string csv =
+                """
+            Customer ID,First Name
+            INVALID-HEADER-A,Test
+            """;
+
+            using var content = new MemoryStream(
+                Encoding.UTF8.GetBytes(csv));
+
+            var storedFile = await storage.SaveAsync(content);
+
+            var job = new ImportJob(
+                processNumber: "IMP-20261201-900004",
+                fileName: "invalid-header.csv",
+                fileSize: storedFile.FileSize,
+                fileHash: storedFile.FileHash,
+                storageKey: storedFile.StorageKey,
+                createdAt: Now);
+
+            await using (var db = _fixture.CreateDbContext())
+            {
+                db.ImportJobs.Add(job);
+                await db.SaveChangesAsync();
+            }
+
+            var store = new ImportJobProcessingStore(
+                new TestDbContextFactory(_fixture),
+                NullLogger<ImportJobProcessingStore>.Instance);
+
+            var handler = new ImportProcessingHandler(
+                store,
+                storage,
+                new CsvCustomerReader(),
+                new CustomerRowValidator(),
+                _writer);
+
+            await handler.HandleAsync(job.Id);
+
+            await using var verificationDb =
+                _fixture.CreateDbContext();
+
+            var savedJob = await verificationDb.ImportJobs
+                .SingleAsync(x => x.Id == job.Id);
+
+            Assert.Equal(
+                ImportJobStatus.Failed,
+                savedJob.Status);
+
+            Assert.NotNull(savedJob.FailureReason);
+            Assert.Equal(0, savedJob.ProcessedRows);
+
+            Assert.False(
+                await verificationDb.ImportBatches.AnyAsync(
+                    x => x.ImportJobId == job.Id));
+
+            Assert.False(
+                await verificationDb.Customers.AnyAsync(
+                    x => x.CustomerId == "INVALID-HEADER-A"));
+
+            Assert.Null(
+                verificationDb.Entry(savedJob)
+                    .Property<Guid?>("LeaseToken")
+                    .CurrentValue);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
     }
 
     private static ImportBatchRow CreateRow(

@@ -55,6 +55,11 @@ public static class DependencyInjection
         services.AddScoped<
             IImportBatchWriter,
             ImportBatchWriter>();
+
+        services.AddScoped<
+            IImportJobProcessingStore,
+            ImportJobProcessingStore>();
+            
         return services;
     }
 }

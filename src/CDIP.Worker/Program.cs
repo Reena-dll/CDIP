@@ -54,7 +54,11 @@ builder.Services.AddRabbitMq(
             "RabbitMQ password is not configured."));
 
 builder.Services.AddHostedService<OutboxDispatchWorker>();
+builder.Services.AddHostedService<ImportProcessingWorker>();
 builder.Services.AddSingleton<CustomerRowValidator>();
+builder.Services.AddScoped<
+    IImportProcessingHandler,
+    ImportProcessingHandler>();
 
 var host = builder.Build();
 

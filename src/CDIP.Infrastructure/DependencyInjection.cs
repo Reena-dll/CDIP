@@ -5,6 +5,8 @@ using CDIP.Infrastructure.Persistence.Services;
 using CDIP.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using CDIP.Application.Abstractions.Csv;
+using CDIP.Infrastructure.Csv;
 
 namespace CDIP.Infrastructure;
 
@@ -45,6 +47,10 @@ public static class DependencyInjection
 
         services.AddSingleton<TimeProvider>(
             TimeProvider.System);
+
+        services.AddSingleton<
+            ICsvCustomerReader,
+            CsvCustomerReader>();
 
         return services;
     }

@@ -750,7 +750,7 @@ Arayüz zorunlu değildir. Öncelik backend kalitesi ve gereksinimlerin eksiksiz
 | :---: | :---: | :---: |
 | ADR-001 | Clean Architecture | Accepted |
 | ADR-002 | RabbitMQ | Accepted |
-| ADR-003 | Streaming CSV Processing | Proposed |
+| ADR-003 | Streaming CSV Processing | Accepted |
 | ADR-004 | Batch Processing | Proposed |
 | ADR-005 | PostgreSQL COPY / Npgsql | Proposed |
 | ADR-006 | Idempotency | Proposed |

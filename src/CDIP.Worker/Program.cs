@@ -4,6 +4,7 @@ using CDIP.Worker.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using CDIP.Application.Features.Imports.Process;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -53,6 +54,7 @@ builder.Services.AddRabbitMq(
             "RabbitMQ password is not configured."));
 
 builder.Services.AddHostedService<OutboxDispatchWorker>();
+builder.Services.AddSingleton<CustomerRowValidator>();
 
 var host = builder.Build();
 

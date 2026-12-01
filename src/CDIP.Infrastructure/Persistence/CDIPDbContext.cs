@@ -1,5 +1,5 @@
-
 using CDIP.Domain.Entities;
+using CDIP.Infrastructure.Persistence.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace CDIP.Infrastructure.Persistence;
@@ -17,6 +17,9 @@ public sealed class CDIPDbContext : DbContext
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
 
     public DbSet<ImportError> ImportErrors => Set<ImportError>();
+
+    public DbSet<OutboxMessage> OutboxMessages =>
+        Set<OutboxMessage>();
 
     protected override void OnModelCreating(
         ModelBuilder modelBuilder)

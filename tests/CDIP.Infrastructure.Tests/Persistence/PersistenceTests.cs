@@ -5,6 +5,8 @@ using CDIP.Infrastructure.Tests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
+using System.Text.Json;
+using CDIP.Infrastructure.Persistence.Services;
 
 namespace CDIP.Infrastructure.Tests.Persistence;
 
@@ -443,5 +445,75 @@ public sealed class PersistenceTests
                     "Phone")
             },
             createdAt: Now);
+    }
+
+    [Fact]
+    public async Task ProcessNumberGenerator_ShouldGenerateUniqueNumbers()
+    {
+        await using var db = _fixture.CreateDbContext();
+
+        var generator = new ProcessNumberGenerator(db);
+
+        var first = await generator.GenerateAsync(Now);
+
+        var second = await generator.GenerateAsync(Now);
+
+        Assert.StartsWith("IMP-20261130-", first);
+        Assert.StartsWith("IMP-20261130-", second);
+
+        Assert.NotEqual(first, second);
+
+        long firstNumber = long.Parse(first.Split('-')[2]);
+
+        long secondNumber = long.Parse(second.Split('-')[2]);
+
+        Assert.True(secondNumber > firstNumber);
+    }
+
+    [Fact]
+    public async Task ImportJobWriter_ShouldCreateJobAndOutboxMessage()
+    {
+        await using var db = _fixture.CreateDbContext();
+
+        await using var transaction =
+            await db.Database.BeginTransactionAsync();
+
+        var writer = new ImportJobWriter(db);
+
+        var job = CreateImportJob();
+
+        await writer.CreateWithOutboxAsync(job);
+
+        db.ChangeTracker.Clear();
+
+        var savedJob = await db.ImportJobs
+            .SingleAsync(x => x.Id == job.Id);
+
+        var message = await db.OutboxMessages
+            .SingleAsync();
+
+        Assert.Equal(job.Id, savedJob.Id);
+
+        Assert.Equal("ImportRequested", message.MessageType);
+
+        Assert.Null(message.PublishedAt);
+
+        Assert.Null(message.LastError);
+
+        Assert.Equal(0, message.RetryCount);
+
+        Assert.Equal(job.CreatedAt, message.CreatedAt);
+
+        Assert.Equal(job.CreatedAt, message.NextRetryAt);
+
+        using var payload = JsonDocument.Parse(message.Payload);
+
+        Assert.Equal(
+            job.Id,
+            payload.RootElement
+                .GetProperty("importJobId")
+                .GetGuid());
+
+        await transaction.RollbackAsync();
     }
 }

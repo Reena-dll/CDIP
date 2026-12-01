@@ -38,3 +38,7 @@ desktop.ini
 
 # Environment variables
 .env
+
+
+# Uploaded customer files
+.storage/

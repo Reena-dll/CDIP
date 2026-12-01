@@ -1,5 +1,7 @@
 using CDIP.Infrastructure;
 using CDIP.Application.Features.Imports.Create;
+using Microsoft.AspNetCore.Http.Features;
+using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,6 +30,32 @@ builder.Services.AddInfrastructure(
 
 builder.Services.AddScoped<CreateImportHandler>();
 
+
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(
+            new JsonStringEnumConverter());
+    });
+
+builder.Services.AddProblemDetails();
+
+// Allow additional space for multipart headers.
+long maxRequestBodySize =
+    checked(maxFileSizeBytes + 1024 * 1024);
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize =
+        maxRequestBodySize;
+});
+
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit =
+        maxRequestBodySize;
+});
+
 // Add services to the container.
 
 builder.Services.AddControllers();
@@ -35,6 +63,8 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

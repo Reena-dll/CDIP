@@ -251,6 +251,63 @@ namespace CDIP.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CDIP.Infrastructure.Persistence.Models.ImportBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("BatchNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("batch_number");
+
+                    b.Property<DateTimeOffset>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<int>("DuplicateRows")
+                        .HasColumnType("integer")
+                        .HasColumnName("duplicate_rows");
+
+                    b.Property<int>("EndRowNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("end_row_number");
+
+                    b.Property<int>("FailedRows")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_rows");
+
+                    b.Property<Guid>("ImportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_job_id");
+
+                    b.Property<int>("StartRowNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("start_row_number");
+
+                    b.Property<int>("SuccessfulRows")
+                        .HasColumnType("integer")
+                        .HasColumnName("successful_rows");
+
+                    b.Property<int>("TotalRows")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_rows");
+
+                    b.HasKey("Id")
+                        .HasName("pk_import_batches");
+
+                    b.HasIndex("ImportJobId", "BatchNumber")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_batches_job_batch");
+
+                    b.ToTable("import_batches", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_import_batches_counters", "successful_rows >= 0\r\nAND failed_rows >= 0\r\nAND duplicate_rows >= 0\r\nAND total_rows =\r\n    successful_rows::bigint\r\n    + failed_rows\r\n    + duplicate_rows");
+
+                            t.HasCheckConstraint("ck_import_batches_range", "batch_number > 0\r\nAND start_row_number > 0\r\nAND end_row_number >= start_row_number\r\nAND total_rows = end_row_number - start_row_number + 1");
+                        });
+                });
+
             modelBuilder.Entity("CDIP.Infrastructure.Persistence.Models.OutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -309,6 +366,16 @@ namespace CDIP.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_import_errors_import_jobs");
+                });
+
+            modelBuilder.Entity("CDIP.Infrastructure.Persistence.Models.ImportBatch", b =>
+                {
+                    b.HasOne("CDIP.Domain.Entities.ImportJob", null)
+                        .WithMany()
+                        .HasForeignKey("ImportJobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_batches_import_jobs");
                 });
 #pragma warning restore 612, 618
         }

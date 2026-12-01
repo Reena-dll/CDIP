@@ -751,12 +751,12 @@ Arayüz zorunlu değildir. Öncelik backend kalitesi ve gereksinimlerin eksiksiz
 | ADR-001 | Clean Architecture | Accepted |
 | ADR-002 | RabbitMQ | Accepted |
 | ADR-003 | Streaming CSV Processing | Accepted |
-| ADR-004 | Batch Processing | Proposed |
-| ADR-005 | PostgreSQL COPY / Npgsql | Proposed |
+| ADR-004 | Batch Processing | Accepted |
+| ADR-005 | PostgreSQL COPY / Npgsql | Accepted |
 | ADR-006 | Idempotency | Proposed |
 | ADR-007 | Transaction Management | Proposed |
 | ADR-008 | Retry & Fault Tolerance | Proposed |
-| ADR-009 | Staging Table | Proposed |
+| ADR-009 | Staging Table | Accepted |
 | ADR-010 | Parallel Processing | Proposed |
 | ADR-011 | Transactional Outbox | Accepted |
 | ADR-012 | Checkpoint & Recovery | Proposed |

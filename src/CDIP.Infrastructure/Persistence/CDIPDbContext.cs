@@ -18,6 +18,9 @@ public sealed class CDIPDbContext : DbContext
 
     public DbSet<ImportError> ImportErrors => Set<ImportError>();
 
+    public DbSet<ImportBatch> ImportBatches => Set<ImportBatch>();
+
+
     public DbSet<OutboxMessage> OutboxMessages =>
         Set<OutboxMessage>();
 

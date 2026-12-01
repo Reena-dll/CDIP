@@ -27,11 +27,10 @@ public static class DependencyInjection
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
             maxFileSizeBytes);
 
-        services.AddDbContext<CDIPDbContext>(options =>
-        {
-            options.UseNpgsql(connectionString);
-        });
-
+        services.AddDbContextFactory<CDIPDbContext>(options =>
+            {
+                options.UseNpgsql(connectionString);
+            });
         services.AddScoped<
             IProcessNumberGenerator,
             ProcessNumberGenerator>();
@@ -52,6 +51,10 @@ public static class DependencyInjection
             ICsvCustomerReader,
             CsvCustomerReader>();
 
+
+        services.AddScoped<
+            IImportBatchWriter,
+            ImportBatchWriter>();
         return services;
     }
 }

@@ -1,0 +1,339 @@
+using CDIP.Application.Features.Imports.Process;
+using CDIP.Domain.Entities;
+using CDIP.Domain.Enums;
+using CDIP.Infrastructure.Persistence;
+using CDIP.Infrastructure.Persistence.Services;
+using CDIP.Infrastructure.Tests.Fixtures;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace CDIP.Infrastructure.Tests.Persistence;
+
+public sealed class ImportBatchWriterTests
+    : IClassFixture<PostgreSqlFixture>
+{
+    private static readonly DateTimeOffset Now =
+        new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly PostgreSqlFixture _fixture;
+    private readonly ImportBatchWriter _writer;
+
+    public ImportBatchWriterTests(
+        PostgreSqlFixture fixture)
+    {
+        _fixture = fixture;
+
+        _writer = new ImportBatchWriter(
+            new TestDbContextFactory(fixture),
+            new TestClock());
+    }
+
+    [Fact]
+    public async Task WriteAsync_ShouldPersistAndDeduplicateBatches()
+    {
+        var job = await CreateJobAsync(900001, 8);
+
+        var firstBatch = new[]
+        {
+            // Valid
+            CreateRow(1, "BATCH-A",
+                "10000000146", "a@example.com"),
+
+            // Duplicate Customer ID
+            CreateRow(2, "BATCH-A",
+                "19090909018", "b@example.com"),
+
+            // Valid: previous rejected row does not reserve keys
+            CreateRow(3, "BATCH-B",
+                "19090909018", "b@example.com"),
+
+            // Duplicate National ID
+            CreateRow(4, "BATCH-C",
+                "10000000146", "c@example.com"),
+
+            // Duplicate Email
+            CreateRow(5, "BATCH-D",
+                "10000000214", "a@example.com"),
+
+            // Validation error
+            CreateRow(6, "BATCH-E",
+                "10000000214", "invalid-email")
+        };
+
+        var firstResult = await _writer.WriteAsync(
+            job.Id,
+            1,
+            firstBatch);
+
+        Assert.Equal(2, firstResult.SuccessfulRows);
+        Assert.Equal(1, firstResult.FailedRows);
+        Assert.Equal(3, firstResult.DuplicateRows);
+        Assert.Equal(6, firstResult.ProcessedRows);
+        Assert.False(firstResult.AlreadyCommitted);
+
+        // Replay the same batch.
+
+        var replayResult = await _writer.WriteAsync(
+            job.Id,
+            1,
+            firstBatch);
+
+        Assert.True(replayResult.AlreadyCommitted);
+
+        Assert.Equal(
+            firstResult.SuccessfulRows,
+            replayResult.SuccessfulRows);
+
+        // Process next batch.
+
+        var secondBatch = new[]
+        {
+            CreateRow(7, "BATCH-F",
+                "10000000214", "f@example.com"),
+
+            CreateRow(8, "BATCH-A",
+                "19090909018", "b@example.com")
+        };
+
+        var secondResult = await _writer.WriteAsync(
+            job.Id,
+            2,
+            secondBatch);
+
+        Assert.Equal(1, secondResult.SuccessfulRows);
+        Assert.Equal(0, secondResult.FailedRows);
+        Assert.Equal(1, secondResult.DuplicateRows);
+
+        // Verify persisted database state.
+
+        await using var db = _fixture.CreateDbContext();
+
+        var customers = await db.Customers
+            .Where(x => x.CustomerId.StartsWith("BATCH-"))
+            .OrderBy(x => x.CustomerId)
+            .ToListAsync();
+
+        Assert.Equal(3, customers.Count);
+
+        Assert.Equal(
+            new[] { "BATCH-A", "BATCH-B", "BATCH-F" },
+            customers.Select(x => x.CustomerId).ToArray());
+
+        var errors = await db.ImportErrors
+            .Where(x => x.ImportJobId == job.Id)
+            .OrderBy(x => x.RowNumber)
+            .ToListAsync();
+
+        Assert.Equal(5, errors.Count);
+
+        Assert.Equal(
+            new[] { 2, 4, 5, 6, 8 },
+            errors.Select(x => x.RowNumber).ToArray());
+
+        Assert.Equal(
+            "DUPLICATE_CUSTOMER_ID",
+            Assert.Single(errors[0].Details).ErrorCode);
+
+        Assert.Equal(
+            "DUPLICATE_NATIONAL_ID",
+            Assert.Single(errors[1].Details).ErrorCode);
+
+        Assert.Equal(
+            "DUPLICATE_EMAIL",
+            Assert.Single(errors[2].Details).ErrorCode);
+
+        Assert.Equal(
+            ImportErrorType.Validation,
+            errors[3].ErrorType);
+
+        Assert.Equal(
+            ImportErrorType.Duplicate,
+            errors[4].ErrorType);
+
+        Assert.Equal(3, errors[4].Details.Count);
+
+        var savedJob = await db.ImportJobs
+            .SingleAsync(x => x.Id == job.Id);
+
+        Assert.Equal(8, savedJob.ProcessedRows);
+        Assert.Equal(3, savedJob.SuccessfulRows);
+        Assert.Equal(1, savedJob.FailedRows);
+        Assert.Equal(4, savedJob.DuplicateRows);
+
+        var batches = await db.ImportBatches
+            .Where(x => x.ImportJobId == job.Id)
+            .OrderBy(x => x.BatchNumber)
+            .ToListAsync();
+
+        Assert.Equal(2, batches.Count);
+
+        Assert.Equal(1, batches[0].StartRowNumber);
+        Assert.Equal(6, batches[0].EndRowNumber);
+
+        Assert.Equal(7, batches[1].StartRowNumber);
+        Assert.Equal(8, batches[1].EndRowNumber);
+
+        Assert.Equal(
+            ImportJobStatus.Processing,
+            savedJob.Status);
+    }
+
+    [Fact]
+    public async Task WriteAsync_WhenErrorCopyFails_ShouldRollback()
+    {
+        var job = await CreateJobAsync(900002, 2);
+
+        var validRow = CreateRow(
+            1,
+            "ROLLBACK-A",
+            "10000000382",
+            "rollback@example.com");
+
+        var invalidRow = CreateRow(
+            2,
+            "ROLLBACK-B",
+            "10000000382",
+            "invalid-email");
+
+        // Deliberately create a conflicting error record
+        // to force a database failure during error COPY.
+
+        await using (var db = _fixture.CreateDbContext())
+        {
+            db.ImportErrors.Add(new ImportError(
+                importJobId: job.Id,
+                rowNumber: invalidRow.Row.RowNumber,
+                customerId: invalidRow.Row.CustomerId,
+                errorType: ImportErrorType.Validation,
+                originalRowData:
+                    invalidRow.Row.OriginalRowData,
+                details: invalidRow.Validation.Errors,
+                createdAt: Now));
+
+            await db.SaveChangesAsync();
+        }
+
+        var exception =
+            await Assert.ThrowsAsync<PostgresException>(
+                () => _writer.WriteAsync(
+                    job.Id,
+                    1,
+                    new[] { validRow, invalidRow }));
+
+        Assert.Equal(
+            PostgresErrorCodes.UniqueViolation,
+            exception.SqlState);
+
+        await using var verificationDb =
+            _fixture.CreateDbContext();
+
+        Assert.False(
+            await verificationDb.Customers.AnyAsync(
+                x => x.CustomerId == "ROLLBACK-A"));
+
+        Assert.False(
+            await verificationDb.ImportBatches.AnyAsync(
+                x => x.ImportJobId == job.Id));
+
+        var savedJob = await verificationDb.ImportJobs
+            .SingleAsync(x => x.Id == job.Id);
+
+        Assert.Equal(0, savedJob.ProcessedRows);
+        Assert.Equal(0, savedJob.SuccessfulRows);
+        Assert.Equal(0, savedJob.FailedRows);
+        Assert.Equal(0, savedJob.DuplicateRows);
+
+        Assert.Equal(
+            1,
+            await verificationDb.ImportErrors.CountAsync(
+                x => x.ImportJobId == job.Id));
+    }
+
+    private async Task<ImportJob> CreateJobAsync(
+        int number,
+        int totalRows)
+    {
+        var job = new ImportJob(
+            processNumber: $"IMP-20261201-{number:D6}",
+            fileName: "batch-test.csv",
+            fileSize: 1000,
+            fileHash: new string('a', 64),
+            storageKey: $"{Guid.CreateVersion7():N}.csv",
+            createdAt: Now);
+
+        job.Start(Now.AddSeconds(1));
+
+        job.SetTotalRows(
+            totalRows,
+            Now.AddSeconds(2));
+
+        await using var db = _fixture.CreateDbContext();
+
+        db.ImportJobs.Add(job);
+
+        await db.SaveChangesAsync();
+
+        return job;
+    }
+
+    private static ImportBatchRow CreateRow(
+        int rowNumber,
+        string customerId,
+        string nationalId,
+        string email)
+    {
+        var row = new CsvCustomerRow(
+            RowNumber: rowNumber,
+            OriginalRowData:
+                $"{customerId},Test,Customer," +
+                $"{nationalId},{email},,,2020-01-01",
+            CustomerId: customerId,
+            FirstName: "Test",
+            LastName: "Customer",
+            NationalId: nationalId,
+            Email: email,
+            Phone: null,
+            BirthDate: null,
+            CreatedDate: "2020-01-01");
+
+        var validator = new CustomerRowValidator();
+
+        return new ImportBatchRow(
+            row,
+            validator.Validate(row, Now));
+    }
+
+    private sealed class TestDbContextFactory
+        : IDbContextFactory<CDIPDbContext>
+    {
+        private readonly PostgreSqlFixture _fixture;
+
+        public TestDbContextFactory(
+            PostgreSqlFixture fixture)
+        {
+            _fixture = fixture;
+        }
+
+        public CDIPDbContext CreateDbContext()
+        {
+            return _fixture.CreateDbContext();
+        }
+
+        public Task<CDIPDbContext> CreateDbContextAsync(
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return Task.FromResult(CreateDbContext());
+        }
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now.AddMinutes(1);
+        }
+    }
+}

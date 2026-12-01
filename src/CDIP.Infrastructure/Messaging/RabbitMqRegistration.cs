@@ -43,6 +43,7 @@ public static class RabbitMqRegistration
 
         services.AddSingleton<IOutboxPublisher, RabbitMqPublisher>();
         services.AddScoped<OutboxDispatcher>();
+        services.AddSingleton<RabbitMqConsumer>();
         
         return services;
     }

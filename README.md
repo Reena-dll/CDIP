@@ -758,7 +758,7 @@ Arayüz zorunlu değildir. Öncelik backend kalitesi ve gereksinimlerin eksiksiz
 | ADR-008 | Retry & Fault Tolerance | Proposed |
 | ADR-009 | Staging Table | Proposed |
 | ADR-010 | Parallel Processing | Proposed |
-| ADR-011 | Transactional Outbox | Proposed |
+| ADR-011 | Transactional Outbox | Accepted |
 | ADR-012 | Checkpoint & Recovery | Proposed |
 | ADR-013 | Identifier Strategy | Accepted |
 # **16. Development Roadmap**

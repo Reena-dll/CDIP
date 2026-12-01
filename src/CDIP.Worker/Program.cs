@@ -1,7 +1,59 @@
-using CDIP.Worker;
+using CDIP.Infrastructure;
+using CDIP.Infrastructure.Messaging;
+using CDIP.Worker.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddHostedService<Worker>();
+
+var connectionString =
+    builder.Configuration.GetConnectionString("CDIP")
+    ?? throw new InvalidOperationException(
+        "CDIP connection string is not configured.");
+
+var configuredStorageRoot =
+    builder.Configuration["FileStorage:RootPath"]
+    ?? throw new InvalidOperationException(
+        "File storage root path is not configured.");
+
+var storageRoot = Path.GetFullPath(
+    configuredStorageRoot,
+    builder.Environment.ContentRootPath);
+
+var maxFileSizeBytes =
+    builder.Configuration.GetValue<long>(
+        "FileStorage:MaxFileSizeBytes");
+
+builder.Services.AddInfrastructure(
+    connectionString,
+    storageRoot,
+    maxFileSizeBytes);
+
+var rabbitMqSection =
+    builder.Configuration.GetSection("RabbitMQ");
+
+builder.Services.AddRabbitMq(
+    host: rabbitMqSection["Host"]
+        ?? throw new InvalidOperationException(
+            "RabbitMQ host is not configured."),
+
+    port: rabbitMqSection.GetValue<int>("Port"),
+
+    virtualHost: rabbitMqSection["VirtualHost"]
+        ?? throw new InvalidOperationException(
+            "RabbitMQ virtual host is not configured."),
+
+    username: rabbitMqSection["Username"]
+        ?? throw new InvalidOperationException(
+            "RabbitMQ username is not configured."),
+
+    password: rabbitMqSection["Password"]
+        ?? throw new InvalidOperationException(
+            "RabbitMQ password is not configured."));
+
+builder.Services.AddHostedService<OutboxDispatchWorker>();
 
 var host = builder.Build();
-host.Run();
+
+await host.RunAsync();

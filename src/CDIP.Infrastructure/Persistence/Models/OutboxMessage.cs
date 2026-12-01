@@ -55,4 +55,43 @@ public sealed class OutboxMessage
             LastError = null
         };
     }
+
+    public void MarkPublished(DateTimeOffset publishedAt)
+    {
+        if (PublishedAt.HasValue)
+        {
+            throw new InvalidOperationException(
+                "Message has already been published.");
+        }
+
+        PublishedAt = publishedAt.ToUniversalTime();
+        NextRetryAt = null;
+        LastError = null;
+    }
+
+    public void RegisterFailure(
+        string error,
+        DateTimeOffset failedAt)
+    {
+        if (PublishedAt.HasValue)
+        {
+            throw new InvalidOperationException(
+                "Published messages cannot be retried.");
+        }
+
+        if (RetryCount < int.MaxValue)
+        {
+            RetryCount++;
+        }
+
+        LastError = error;
+
+        int delaySeconds = Math.Min(
+            300,
+            5 * (1 << Math.Min(RetryCount - 1, 6)));
+
+        NextRetryAt = failedAt
+            .ToUniversalTime()
+            .AddSeconds(delaySeconds);
+    }
 }

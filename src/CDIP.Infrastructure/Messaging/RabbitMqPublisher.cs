@@ -4,7 +4,8 @@ using RabbitMQ.Client;
 
 namespace CDIP.Infrastructure.Messaging;
 
-public sealed class RabbitMqPublisher : IAsyncDisposable
+public sealed class RabbitMqPublisher
+    : IOutboxPublisher, IAsyncDisposable
 {
     private readonly ConnectionFactory _connectionFactory;
 
@@ -125,3 +126,21 @@ public sealed class RabbitMqPublisher : IAsyncDisposable
         }
     }
 }
+
+#region Note
+
+/* 
+
+Kavram	Neden kullandık?
+IConnection	RabbitMQ ile TCP bağlantısı
+IChannel	Bağlantı üzerinden mesajlaşma kanalı
+Durable	RabbitMQ yeniden başladığında kuyruk korunsun
+Persistent	Mesaj kalıcı olarak saklanabilsin
+Mandatory	Yönlendirilemeyen mesajı tespit edelim
+Publisher Confirm	RabbitMQ'nun mesajı kabul ettiğini doğrulayalım
+MessageId	Outbox mesajının benzersiz kimliğini taşıyalım
+SemaphoreSlim	Publisher erişimini sıralı ve güvenli yönetelim
+Timeout	Yayınlama girişimi süresiz beklemesin
+*/
+
+#endregion

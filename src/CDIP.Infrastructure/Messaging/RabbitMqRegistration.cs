@@ -41,8 +41,9 @@ public static class RabbitMqRegistration
                 TimeSpan.FromSeconds(10)
         });
 
-        services.AddSingleton<RabbitMqPublisher>();
-
+        services.AddSingleton<IOutboxPublisher, RabbitMqPublisher>();
+        services.AddScoped<OutboxDispatcher>();
+        
         return services;
     }
 }

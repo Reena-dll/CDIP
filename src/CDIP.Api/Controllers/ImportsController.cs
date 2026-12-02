@@ -74,6 +74,11 @@ public sealed class ImportsController : ControllerBase
                 command,
                 cancellationToken);
 
+            if (result.IsDuplicateUpload)
+            {
+                return Ok(result);
+            }
+
             return Accepted(result);
         }
         catch (ArgumentException exception)

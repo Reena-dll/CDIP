@@ -269,7 +269,10 @@ public sealed class ImportBatchWriterTests
             processNumber: $"IMP-20261201-{number:D6}",
             fileName: "batch-test.csv",
             fileSize: 1000,
-            fileHash: new string('a', 64),
+            fileHash: Convert.ToHexString(
+            System.Security.Cryptography.RandomNumberGenerator
+                .GetBytes(32))
+            .ToLowerInvariant(),
             storageKey: $"{Guid.CreateVersion7():N}.csv",
             createdAt: Now);
 

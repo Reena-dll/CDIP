@@ -141,7 +141,8 @@ public sealed class ImportJobConfiguration
             .HasDatabaseName("uq_import_jobs_process_number");
 
         builder.HasIndex(x => x.FileHash)
-            .HasDatabaseName("ix_import_jobs_file_hash");
+            .IsUnique()
+            .HasDatabaseName("uq_import_jobs_file_hash");
 
         builder.HasIndex(x => new { x.Status, x.CreatedAt })
             .HasDatabaseName("ix_import_jobs_status_created_at");

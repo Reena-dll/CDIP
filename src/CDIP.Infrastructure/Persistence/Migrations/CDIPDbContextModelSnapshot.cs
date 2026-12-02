@@ -236,7 +236,8 @@ namespace CDIP.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_import_jobs_created_at");
 
                     b.HasIndex("FileHash")
-                        .HasDatabaseName("ix_import_jobs_file_hash");
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_jobs_file_hash");
 
                     b.HasIndex("ProcessNumber")
                         .IsUnique()

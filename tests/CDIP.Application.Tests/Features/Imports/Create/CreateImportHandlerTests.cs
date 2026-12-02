@@ -45,9 +45,10 @@ public sealed class CreateImportHandlerTests
             .Returns(Task.FromResult(ProcessNumber));
 
         _writer.CreateWithOutboxAsync(
-                Arg.Any<ImportJob>(),
-                Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        Arg.Any<ImportJob>(),
+        Arg.Any<CancellationToken>())
+        .Returns(call => Task.FromResult(
+        call.Arg<ImportJob>()));
 
         _handler = new CreateImportHandler(
             _fileStorage,
@@ -68,6 +69,7 @@ public sealed class CreateImportHandlerTests
         var result = await _handler.HandleAsync(command);
 
         Assert.NotEqual(Guid.Empty, result.ImportJobId);
+        Assert.False(result.IsDuplicateUpload);
         Assert.Equal(ProcessNumber, result.ProcessNumber);
         Assert.Equal(ImportJobStatus.Pending, result.Status);
         Assert.Equal(Now, result.CreatedAt);
@@ -160,9 +162,8 @@ public sealed class CreateImportHandlerTests
         _writer.CreateWithOutboxAsync(
                 Arg.Any<ImportJob>(),
                 Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(
-                new InvalidOperationException(
-                    "Persistence failure.")));
+            .Returns(Task.FromException<ImportJob>(
+                new InvalidOperationException("Persistence failure.")));
 
         var command = new CreateImportCommand(
             "customers.csv",

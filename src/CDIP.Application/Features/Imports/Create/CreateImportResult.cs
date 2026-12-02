@@ -6,4 +6,5 @@ public sealed record CreateImportResult(
     Guid ImportJobId,
     string ProcessNumber,
     ImportJobStatus Status,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool IsDuplicateUpload = false);

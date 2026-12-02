@@ -71,17 +71,37 @@ public sealed class CreateImportHandler
 
         // 5. Persist import job and outbox message atomically
 
-        await _importJobWriter.CreateWithOutboxAsync(
+        var savedJob = await _importJobWriter.CreateWithOutboxAsync(
             importJob,
             cancellationToken);
 
-        // 6. Return import result
+        bool isDuplicateUpload = savedJob.Id != importJob.Id;
+
+        if (isDuplicateUpload &&
+            savedJob.StorageKey != importJob.StorageKey)
+        {
+            try
+            {
+                await _fileStorage.DeleteAsync(
+                    importJob.StorageKey,
+                    CancellationToken.None);
+            }
+            catch (IOException)
+            {
+                // Orphan file cleanup will handle this later.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Orphan file cleanup will handle this later.
+            }
+        }
 
         return new CreateImportResult(
-            ImportJobId: importJob.Id,
-            ProcessNumber: importJob.ProcessNumber,
-            Status: importJob.Status,
-            CreatedAt: importJob.CreatedAt);
+            ImportJobId: savedJob.Id,
+            ProcessNumber: savedJob.ProcessNumber,
+            Status: savedJob.Status,
+            CreatedAt: savedJob.CreatedAt,
+            IsDuplicateUpload: isDuplicateUpload);
     }
 
     private static string ValidateFileName(string fileName)

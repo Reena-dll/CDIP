@@ -213,6 +213,23 @@ public sealed class ImportProcessingHandler //Burası bütün geliştirdiğimiz 
                 exception.Message,
                 cancellationToken);
         }
+
+        catch (Exception exception)
+            when (!cancellationToken.IsCancellationRequested &&
+          exception is not ImportLeaseException)
+        {
+            bool exhausted = await _jobStore.RegisterFailureAsync(
+                importJobId,
+                leaseToken,
+                exception.GetType().Name,
+                cancellationToken);
+
+            if (!exhausted)
+            {
+                throw;
+            }
+        }
+
         finally
         {
             // Release ownership even after cancellation.

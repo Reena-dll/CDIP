@@ -13,6 +13,8 @@ public sealed class ImportJobProcessingStore
     private readonly IDbContextFactory<CDIPDbContext> _dbFactory;
     private readonly ILogger<ImportJobProcessingStore> _logger;
 
+    private const int MaxAttempts = 5;
+    
     public ImportJobProcessingStore(
         IDbContextFactory<CDIPDbContext> dbFactory,
         ILogger<ImportJobProcessingStore> logger)
@@ -212,5 +214,87 @@ public sealed class ImportJobProcessingStore
         await db.SaveChangesAsync(token);
 
         await transaction.CommitAsync(token);
+    }
+
+
+    public async Task<bool> RegisterFailureAsync(
+    Guid importJobId,
+    Guid leaseToken,
+    string error,
+    CancellationToken cancellationToken = default)
+    {
+        await using var db =
+            await _dbFactory.CreateDbContextAsync(
+                cancellationToken);
+
+        await using var transaction =
+            await db.Database.BeginTransactionAsync(
+                cancellationToken);
+
+        var job = await ImportLease.LockJobAsync(
+            db,
+            importJobId,
+            cancellationToken)
+            ?? throw new InvalidOperationException(
+                "Import job was not found.");
+
+        var now = await ImportLease.GetDatabaseTimeAsync(
+            db,
+            cancellationToken);
+
+        ImportLease.EnsureOwner(
+            db,
+            job,
+            leaseToken,
+            now);
+
+        var entry = db.Entry(job);
+
+        var retryProperty =
+            entry.Property<int>("RetryCount");
+
+        int retryCount = Math.Min(
+            retryProperty.CurrentValue + 1,
+            MaxAttempts);
+
+        retryProperty.CurrentValue = retryCount;
+
+        entry.Property<string?>("LastProcessingError")
+            .CurrentValue = error.Length > 200
+                ? error[..200]
+                : error;
+
+        bool exhausted = retryCount >= MaxAttempts;
+
+        if (exhausted)
+        {
+            job.Fail(
+                "Maximum processing attempts exceeded.",
+                ImportLease.GetDomainTime(job, now));
+
+            ImportLease.Clear(db, job);
+        }
+        else
+        {
+            ImportLease.Assign(
+                db,
+                job,
+                leaseToken,
+                now);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+
+        _logger.LogWarning(
+            "Import processing failure. JobId: {JobId}, " +
+            "Attempt: {Attempt}/{MaxAttempts}, Error: {Error}",
+            importJobId,
+            retryCount,
+            MaxAttempts,
+            error);
+
+        return exhausted;
     }
 }

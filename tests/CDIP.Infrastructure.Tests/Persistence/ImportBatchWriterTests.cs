@@ -577,6 +577,68 @@ public sealed class ImportBatchWriterTests
         }
     }
 
+    [Fact]
+    public async Task RegisterFailureAsync_ShouldFailAfterFiveAttempts()
+    {
+        var job = await CreateJobAsync(900005, 10);
+
+        var store = new ImportJobProcessingStore(
+            new TestDbContextFactory(_fixture),
+            NullLogger<ImportJobProcessingStore>.Instance);
+
+        Guid leaseToken = _leaseToken;
+
+        for (int attempt = 1; attempt <= 5; attempt++)
+        {
+            bool exhausted = await store.RegisterFailureAsync(
+                job.Id,
+                leaseToken,
+                "SimulatedFailure");
+
+            Assert.Equal(attempt == 5, exhausted);
+
+            if (!exhausted)
+            {
+                await store.ReleaseAsync(job.Id, leaseToken);
+
+                var state = await store.AcquireAsync(job.Id);
+
+                Assert.NotNull(state);
+
+                leaseToken = state!.LeaseToken;
+            }
+        }
+
+        await using var db = _fixture.CreateDbContext();
+
+        var savedJob = await db.ImportJobs
+            .SingleAsync(x => x.Id == job.Id);
+
+        Assert.Equal(ImportJobStatus.Failed, savedJob.Status);
+
+        Assert.Equal(
+            5,
+            db.Entry(savedJob)
+                .Property<int>("RetryCount")
+                .CurrentValue);
+
+        Assert.Equal(
+            "SimulatedFailure",
+            db.Entry(savedJob)
+                .Property<string?>("LastProcessingError")
+                .CurrentValue);
+
+        Assert.Null(
+            db.Entry(savedJob)
+                .Property<Guid?>("LeaseToken")
+                .CurrentValue);
+
+        Assert.NotNull(savedJob.FailureReason);
+
+        // Terminal jobs cannot be processed again.
+        Assert.Null(await store.AcquireAsync(job.Id));
+    }
+
     private static ImportBatchRow CreateRow(
         int rowNumber,
         string customerId,

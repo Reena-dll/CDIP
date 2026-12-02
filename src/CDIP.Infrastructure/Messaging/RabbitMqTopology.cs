@@ -8,4 +8,7 @@ public static class RabbitMqTopology
     public const string Exchange = "";
 
     public const string RoutingKey = ImportQueue;
+
+    public const string DeadLetterQueue =
+    "cdip.import.dead";
 }

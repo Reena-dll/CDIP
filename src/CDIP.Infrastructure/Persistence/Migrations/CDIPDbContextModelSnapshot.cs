@@ -186,6 +186,11 @@ namespace CDIP.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("file_size");
 
+                    b.Property<string>("LastProcessingError")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("last_processing_error");
+
                     b.Property<DateTimeOffset?>("LeaseExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("lease_expires_at");
@@ -203,6 +208,12 @@ namespace CDIP.Infrastructure.Persistence.Migrations
                     b.Property<int>("ProcessedRows")
                         .HasColumnType("integer")
                         .HasColumnName("processed_rows");
+
+                    b.Property<int>("RetryCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("retry_count");
 
                     b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone")
@@ -251,6 +262,8 @@ namespace CDIP.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_import_jobs_file_size", "file_size > 0");
 
                             t.HasCheckConstraint("ck_import_jobs_non_negative_rows", "processed_rows >= 0\r\nAND successful_rows >= 0\r\nAND failed_rows >= 0\r\nAND duplicate_rows >= 0\r\nAND (total_rows IS NULL OR total_rows >= 0)");
+
+                            t.HasCheckConstraint("ck_import_jobs_retry_count", "retry_count >= 0 AND retry_count <= 5");
 
                             t.HasCheckConstraint("ck_import_jobs_row_consistency", "processed_rows =\r\n    successful_rows::bigint\r\n    + failed_rows\r\n    + duplicate_rows");
 

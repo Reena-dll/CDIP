@@ -41,6 +41,10 @@ public sealed class ImportJobConfiguration
             table.HasCheckConstraint(
                 "ck_import_jobs_total_rows",
                 "total_rows IS NULL OR processed_rows <= total_rows");
+
+            table.HasCheckConstraint(
+                "ck_import_jobs_retry_count",
+                "retry_count >= 0 AND retry_count <= 5");
         });
 
         builder.HasKey(x => x.Id)
@@ -157,5 +161,13 @@ public sealed class ImportJobConfiguration
         builder.Property<DateTimeOffset?>("LeaseExpiresAt")
             .HasColumnName("lease_expires_at")
             .HasColumnType("timestamp with time zone");
+
+        builder.Property<int>("RetryCount")
+            .HasColumnName("retry_count")
+            .HasDefaultValue(0);
+
+        builder.Property<string?>("LastProcessingError")
+            .HasColumnName("last_processing_error")
+            .HasMaxLength(200);
     }
 }

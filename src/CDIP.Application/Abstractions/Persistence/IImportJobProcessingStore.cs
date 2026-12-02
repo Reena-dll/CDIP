@@ -34,4 +34,11 @@ public interface IImportJobProcessingStore
         Guid importJobId,
         Guid leaseToken,
         CancellationToken cancellationToken = default);
+
+
+    Task<bool> RegisterFailureAsync(
+        Guid importJobId,
+        Guid leaseToken,
+        string error,
+        CancellationToken cancellationToken = default);
 }

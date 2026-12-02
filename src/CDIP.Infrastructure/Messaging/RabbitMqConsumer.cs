@@ -40,6 +40,14 @@ public sealed class RabbitMqConsumer
                 cancellationToken: token);
 
         await channel.QueueDeclareAsync(
+            queue: RabbitMqTopology.DeadLetterQueue,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: null,
+            cancellationToken: token);
+
+        await channel.QueueDeclareAsync(
             queue: RabbitMqTopology.ImportQueue,
             durable: true,
             exclusive: false,

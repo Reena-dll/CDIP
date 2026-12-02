@@ -137,6 +137,123 @@ public sealed class RabbitMqConsumerTests
             autoAck: true));
     }
 
+    [Fact]
+    public async Task Consumer_WithInvalidMessage_ShouldDeadLetter()
+    {
+        await using var rabbitMq =
+            new RabbitMqBuilder("rabbitmq:4.3-management")
+                .Build();
+
+        await rabbitMq.StartAsync();
+
+        var factory = new ConnectionFactory
+        {
+            Uri = new Uri(rabbitMq.GetConnectionString()),
+            AutomaticRecoveryEnabled = false
+        };
+
+        var policy = await rabbitMq.ExecAsync(new[]
+        {
+        "rabbitmqctl",
+        "set_policy",
+        "-p",
+        factory.VirtualHost,
+        "cdip-import-dlx",
+        "^cdip[.]import[.]requested$",
+        """
+        {"dead-letter-exchange":"","dead-letter-routing-key":"cdip.import.dead"}
+        """,
+        "--apply-to",
+        "queues"
+    });
+
+        Assert.Equal(0, policy.ExitCode);
+
+        await using var connection =
+            await factory.CreateConnectionAsync();
+
+        await using var channel =
+            await connection.CreateChannelAsync();
+
+        await channel.QueueDeclareAsync(
+            RabbitMqTopology.ImportQueue,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: null);
+
+        await channel.QueueDeclareAsync(
+            RabbitMqTopology.DeadLetterQueue,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: null);
+
+        await channel.BasicPublishAsync(
+            exchange: "",
+            routingKey: RabbitMqTopology.ImportQueue,
+            mandatory: true,
+            basicProperties: new BasicProperties
+            {
+                Persistent = true
+            },
+            body: System.Text.Encoding.UTF8.GetBytes("invalid-json"));
+
+        var consumer = new RabbitMqConsumer(
+            factory,
+            NullLogger<RabbitMqConsumer>.Instance);
+
+        int handlerCalls = 0;
+
+        using var cancellation = new CancellationTokenSource();
+
+        var consumerTask = consumer.ConsumeAsync(
+            (_, _) =>
+            {
+                Interlocked.Increment(ref handlerCalls);
+
+                return Task.CompletedTask;
+            },
+            cancellation.Token);
+
+        try
+        {
+            using var timeout =
+                new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+            BasicGetResult? delivery = null;
+
+            while (delivery is null)
+            {
+                timeout.Token.ThrowIfCancellationRequested();
+
+                delivery = await channel.BasicGetAsync(
+                    RabbitMqTopology.DeadLetterQueue,
+                    autoAck: true,
+                    cancellationToken: timeout.Token);
+
+                if (delivery is null)
+                {
+                    await Task.Delay(100, timeout.Token);
+                }
+            }
+
+            Assert.Equal(
+                "invalid-json",
+                System.Text.Encoding.UTF8.GetString(
+                    delivery.Body.Span));
+
+            Assert.Equal(0, Volatile.Read(ref handlerCalls));
+        }
+        finally
+        {
+            cancellation.Cancel();
+
+            await consumerTask.WaitAsync(
+                TimeSpan.FromSeconds(30));
+        }
+    }
+
     private static ImportJob CreateImportJob(int number)
     {
         return new ImportJob(

@@ -3,6 +3,7 @@ using CDIP.Application.Features.Imports.Create;
 using Microsoft.AspNetCore.Http.Features;
 using System.Text.Json.Serialization;
 using CDIP.Infrastructure.Messaging;
+using CDIP.Api.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -65,20 +66,33 @@ builder.Services.AddOpenApi();
 
 
 
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>() ?? Array.Empty<string>();
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("Frontend", policy =>
+    {
+        policy.WithOrigins(allowedOrigins)
+            .WithMethods("GET", "POST")
+            .WithHeaders("Content-Type", "X-Api-Key")
+            .WithExposedHeaders(
+                "Content-Disposition",
+                "Location");
+    });
+});
+
 
 var app = builder.Build();
 
 app.UseExceptionHandler();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-}
+app.UseRouting();
 
-app.UseHttpsRedirection();
+app.UseCors("Frontend");
 
-app.UseAuthorization();
+app.UseMiddleware<ApiKeyMiddleware>();
 
 app.MapControllers();
 

@@ -1,0 +1,25 @@
+digraph G {
+graph [bgcolor="white", pad="0.35", nodesep="0.42", ranksep="0.65", fontname="DejaVu Sans", fontsize=20, labelloc=t, labeljust=l, dpi=150];
+node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11, color="#CBD5E1", fillcolor="#F8FAFC", fontcolor="#14263C", margin="0.18,0.12"];
+edge [fontname="DejaVu Sans", fontsize=9, color="#64748B", fontcolor="#475569", arrowsize=0.7];
+rankdir=TB; label="CDIP | Batch transaction ve recovery";
+ acquire [label="Mesaj al · Lease edin\nTerminal job ise ACK",fillcolor="#DBEAFE"];
+ pre [label="Hash doğrula · CSV preflight\nTotalRows belirle · Checkpoint'e kadar oku/atla"];
+ valid [label="Sonraki en fazla 5.000 kayıt\nSatır bazında validasyon"];
+ subgraph cluster_tx {label="Tek PostgreSQL transaction";fontname="DejaVu Sans"; color="#86B99D";style="rounded,dashed";
+ lock [label="Job kilidi · Lease/fencing kontrolü"];
+ copy [label="TEMP staging · Binary COPY\nINSERT ON CONFLICT DO NOTHING"];
+ errors [label="Validation / Duplicate hata kayıtları"];
+ checkpoint [label="Sayaçlar + ImportBatch + Lease yenileme"];
+ commit [label="COMMIT",fillcolor="#DCFCE7"];
+ lock->copy->errors->checkpoint->commit;
+ }
+ done [shape=diamond,label="Tüm kayıtlar\nişlendi mi?",fillcolor="#E0E7FF"];
+ finish [label="Terminal status kalıcılaştır\nLease bırak · ACK",fillcolor="#DCFCE7"];
+ crash [label="Process crash / bağlantı kesilmesi\nCommit edilmemiş transaction rollback",fillcolor="#FEE2E2"];
+ replay [label="Unacked mesaj redelivery\nLease süresi dolunca yeni token",fillcolor="#FEF3C7"];
+ acquire->pre->valid->lock;commit->done;done->finish [label="Evet"];done->valid [label="Hayır",constraint=false];
+ copy->crash [style=dashed,label="Kesinti"];commit->crash [style=dashed,label="Commit sonrası kesinti"];
+ crash->replay;replay->acquire [style=dashed,label="Kalıcı checkpoint",constraint=false];
+
+}

@@ -1,0 +1,33 @@
+digraph G {
+graph [bgcolor="white", pad="0.35", nodesep="0.42", ranksep="0.65", fontname="DejaVu Sans", fontsize=20, labelloc=t, labeljust=l, dpi=150];
+node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11, color="#CBD5E1", fillcolor="#F8FAFC", fontcolor="#14263C", margin="0.18,0.12"];
+edge [fontname="DejaVu Sans", fontsize=9, color="#64748B", fontcolor="#475569", arrowsize=0.7];
+rankdir=TB; label="CDIP | Çalışma zamanı mimarisi";
+ browser [label="Tarayıcı\nReact yönetim paneli",fillcolor="#DBEAFE"];
+ nginx [label="Frontend / Nginx\n127.0.0.1:5173"];
+ api [label="CDIP.Api\nASP.NET Core · 8080",fillcolor="#DBEAFE"];
+ db [shape=cylinder,label="PostgreSQL 17\nJobs · Customers · Errors\nBatches · Outbox",fillcolor="#DCFCE7"];
+ fs [shape=folder,label="Ortak CSV storage\n/app/storage",fillcolor="#FEF3C7"];
+ subgraph cluster_worker {label="CDIP.Worker · tek process"; color="#CBD5E1"; style=rounded; fontname="DejaVu Sans"; fontsize=12;
+ dispatcher [label="Outbox Dispatcher"];
+ c1 [label="Consumer 1\nScope + batch transaction",fillcolor="#DBEAFE"];
+ c2 [label="Consumer 2\nScope + batch transaction",fillcolor="#DBEAFE"];
+ {rank=same;c1;c2;}
+ }
+ mq [label="RabbitMQ\ncdip.import.requested",fillcolor="#FFEDD5"];
+ dlq [label="cdip.import.dead\nGeçersiz mesaj",fillcolor="#FEE2E2"];
+ browser -> nginx [label="HTTP"];
+ nginx -> api [label="/api/* · X-Api-Key"];
+ api -> fs [label="CSV + SHA-256"];
+ api -> db [label="Job + Outbox / sorgular"];
+ db -> dispatcher [label="Pending outbox"];
+ dispatcher -> mq [label="Publish + confirm"];
+ mq -> c1 [label="prefetch = 1"];
+ mq -> c2 [label="prefetch = 1"];
+ mq -> dlq [label="Reject / policy"];
+ fs -> c1 [style=dashed,label="CSV oku"];
+ fs -> c2 [style=dashed];
+ c1 -> db [constraint=false,label="COPY / commit"];
+ c2 -> db [constraint=false];
+
+}

@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor="white", pad="0.35", nodesep="0.42", ranksep="0.65", fontname="DejaVu Sans", fontsize=20, labelloc=t, labeljust=l, dpi=150];
+node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11, color="#CBD5E1", fillcolor="#F8FAFC", fontcolor="#14263C", margin="0.18,0.12"];
+edge [fontname="DejaVu Sans", fontsize=9, color="#64748B", fontcolor="#475569", arrowsize=0.7];
+rankdir=TB; label="CDIP | Katmanlar ve bağımlılık yönleri";
+ api [label="CDIP.Api\nHTTP · Middleware · DI",fillcolor="#DBEAFE"];
+ worker [label="CDIP.Worker\nHosted services · DI",fillcolor="#DBEAFE"];
+ infra [label="CDIP.Infrastructure\nEF Core · Npgsql · RabbitMQ · CSV · Storage",fillcolor="#FEF3C7"];
+ app [label="CDIP.Application\nUse case · DTO · Port / interface",fillcolor="#E0E7FF"];
+ domain [label="CDIP.Domain\nEntity · Value object · Invariant",fillcolor="#DCFCE7"];
+ {rank=same;api;worker;}
+ api -> app; worker -> app; api -> infra [label="DI / composition"]; worker -> infra [label="DI / composition"];
+ infra -> app [label="Port implementasyonu"]; infra -> domain; app -> domain;
+
+}

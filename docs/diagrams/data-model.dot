@@ -1,0 +1,20 @@
+digraph G {
+graph [bgcolor="white", pad="0.35", nodesep="0.42", ranksep="0.65", fontname="DejaVu Sans", fontsize=20, labelloc=t, labeljust=l, dpi=150];
+node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11, color="#CBD5E1", fillcolor="#F8FAFC", fontcolor="#14263C", margin="0.18,0.12"];
+edge [fontname="DejaVu Sans", fontsize=9, color="#64748B", fontcolor="#475569", arrowsize=0.7];
+rankdir=TB; label="CDIP | Mantıksal veri modeli (özet)";
+ node [shape=plain,style="",margin=0];
+ jobs [label=<<TABLE BORDER="1" COLOR="#CBD5E1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="7"><TR><TD BGCOLOR="#DBEAFE"><B>import_jobs</B></TD></TR><TR><TD ALIGN="LEFT">PK id : uuid<BR ALIGN="LEFT"/>UQ process_number · file_hash<BR ALIGN="LEFT"/>file_name · file_size · storage_key<BR ALIGN="LEFT"/>status · counters · timestamps<BR ALIGN="LEFT"/>lease_token · lease_expires_at<BR ALIGN="LEFT"/>retry_count · last_processing_error</TD></TR></TABLE>>];
+ batches [label=<<TABLE BORDER="1" COLOR="#CBD5E1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="7"><TR><TD BGCOLOR="#E0E7FF"><B>import_batches</B></TD></TR><TR><TD ALIGN="LEFT">PK id : uuid<BR ALIGN="LEFT"/>FK import_job_id<BR ALIGN="LEFT"/>UQ (import_job_id, batch_number)<BR ALIGN="LEFT"/>start/end_row_number<BR ALIGN="LEFT"/>counters · completed_at</TD></TR></TABLE>>];
+ errors [label=<<TABLE BORDER="1" COLOR="#CBD5E1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="7"><TR><TD BGCOLOR="#FEE2E2"><B>import_errors</B></TD></TR><TR><TD ALIGN="LEFT">PK id : uuid<BR ALIGN="LEFT"/>FK import_job_id<BR ALIGN="LEFT"/>UQ (import_job_id, row_number)<BR ALIGN="LEFT"/>customer_id · error_type<BR ALIGN="LEFT"/>original_row_data · details : jsonb<BR ALIGN="LEFT"/>created_at</TD></TR></TABLE>>];
+ customers [label=<<TABLE BORDER="1" COLOR="#CBD5E1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="7"><TR><TD BGCOLOR="#DCFCE7"><B>customers</B></TD></TR><TR><TD ALIGN="LEFT">PK id : uuid<BR ALIGN="LEFT"/>UQ customer_id<BR ALIGN="LEFT"/>UQ national_id<BR ALIGN="LEFT"/>UQ email<BR ALIGN="LEFT"/>first_name · last_name<BR ALIGN="LEFT"/>phone? · birth_date? · created_date</TD></TR></TABLE>>];
+ outbox [label=<<TABLE BORDER="1" COLOR="#CBD5E1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="7"><TR><TD BGCOLOR="#FFEDD5"><B>outbox_messages</B></TD></TR><TR><TD ALIGN="LEFT">PK id : uuid<BR ALIGN="LEFT"/>message_type · payload : jsonb<BR ALIGN="LEFT"/>created_at · published_at?<BR ALIGN="LEFT"/>next_retry_at · retry_count · last_error</TD></TR></TABLE>>];
+ staging [shape=box,style="rounded,dashed,filled",fillcolor="#FEF3C7",label="TEMP staging_customers\nBağlantı / transaction kapsamı\nON COMMIT DROP"];
+ jobs -> batches [label="1 : N · FK"];
+ jobs -> errors [label="1 : N · FK"];
+ jobs -> outbox [style=dashed,label="payload.importJobId\nMantıksal ilişki",constraint=false];
+ staging -> customers [style=dashed,label="INSERT / conflict check"];
+ {rank=same;batches;errors;outbox;}
+ {rank=same;staging;customers;}
+
+}

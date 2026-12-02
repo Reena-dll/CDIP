@@ -42,3 +42,11 @@ desktop.ini
 
 # Uploaded customer files
 .storage/
+
+
+
+node_modules/
+dist/
+.env
+.env.local
+*.tsbuildinfo

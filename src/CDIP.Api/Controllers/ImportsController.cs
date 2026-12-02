@@ -1,5 +1,8 @@
 using CDIP.Application.Features.Imports.Create;
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
+using CDIP.Application.Abstractions.Persistence;
+using CDIP.Domain.Enums;
 
 namespace CDIP.Api.Controllers;
 
@@ -79,7 +82,10 @@ public sealed class ImportsController : ControllerBase
                 return Ok(result);
             }
 
-            return Accepted(result);
+            return AcceptedAtAction(
+            nameof(GetById),
+            new { id = result.ImportJobId },
+            result);
         }
         catch (ArgumentException exception)
             when (exception.ParamName == "fileName")
@@ -96,5 +102,133 @@ public sealed class ImportsController : ControllerBase
                 title: "Invalid file",
                 detail: "The uploaded file could not be accepted.");
         }
+    }
+
+
+    [HttpGet]
+    public async Task<IActionResult> GetImports(
+    [FromServices] IImportQueries queries,
+    CancellationToken cancellationToken,
+
+    [FromQuery, Range(1, 1_000_000)]
+    int page = 1,
+
+    [FromQuery, Range(1, 100)]
+    int pageSize = 20,
+
+    [FromQuery]
+    ImportJobStatus? status = null)
+    {
+        if (status.HasValue &&
+            !Enum.IsDefined(status.Value))
+        {
+            return BadRequest("Invalid import status.");
+        }
+
+        var result = await queries.GetPageAsync(
+            page,
+            pageSize,
+            status,
+            cancellationToken);
+
+        return Ok(result);
+    }
+
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> GetById(
+    Guid id,
+    [FromServices] IImportQueries queries,
+    CancellationToken cancellationToken)
+    {
+        var result = await queries.GetByIdAsync(
+            id,
+            cancellationToken);
+
+        if (result is null)
+        {
+            return NotFound();
+        }
+
+        return Ok(result);
+    }
+
+    [HttpGet("{id:guid}/errors")]
+    public async Task<IActionResult> GetErrors(
+    Guid id,
+    [FromServices] IImportQueries queries,
+    CancellationToken cancellationToken,
+
+    [FromQuery, Range(1, 1_000_000)]
+    int page = 1,
+
+    [FromQuery, Range(1, 100)]
+    int pageSize = 20,
+
+    [FromQuery]
+    ImportErrorType? errorType = null)
+    {
+        if (errorType.HasValue &&
+            !Enum.IsDefined(errorType.Value))
+        {
+            return BadRequest("Invalid error type.");
+        }
+
+        var result = await queries.GetErrorsAsync(
+            id,
+            page,
+            pageSize,
+            errorType,
+            cancellationToken);
+
+        if (result is null)
+        {
+            return NotFound();
+        }
+
+        Response.Headers["Cache-Control"] = "no-store";
+
+        return Ok(result);
+    }
+
+    [HttpGet("summary")]
+    public async Task<IActionResult> GetSummary(
+    [FromServices] IImportQueries queries,
+    CancellationToken cancellationToken)
+    {
+        var result = await queries.GetSummaryAsync(
+            cancellationToken);
+
+        return Ok(result);
+    }
+
+    [HttpGet("{id:guid}/errors/export")]
+    public async Task<IActionResult> ExportErrors(
+    Guid id,
+    [FromServices] IImportQueries queries,
+    CancellationToken cancellationToken)
+    {
+        var job = await queries.GetByIdAsync(
+            id,
+            cancellationToken);
+
+        if (job is null)
+        {
+            return NotFound();
+        }
+
+        Response.ContentType = "text/csv; charset=utf-8";
+
+        Response.Headers["Content-Disposition"] =
+            $"attachment; filename=\"{job.ProcessNumber}-errors.csv\"";
+
+        Response.Headers["Cache-Control"] = "no-store";
+
+        await queries.ExportErrorsAsync(
+            id,
+            Response.Body,
+            cancellationToken);
+
+        return new EmptyResult();
     }
 }

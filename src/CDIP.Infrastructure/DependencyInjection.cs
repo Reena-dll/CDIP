@@ -60,6 +60,9 @@ public static class DependencyInjection
             IImportJobProcessingStore,
             ImportJobProcessingStore>();
             
+        services.AddScoped<IImportQueries, ImportQueries>();
+
+        
         return services;
     }
 }

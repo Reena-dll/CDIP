@@ -1,43 +1,178 @@
+name: cdip-full
+
 services:
+
   postgres:
     image: postgres:17
-    container_name: cdip-postgres
     restart: unless-stopped
+
     environment:
       POSTGRES_DB: cdip_db
       POSTGRES_USER: cdip_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+
     ports:
       - "127.0.0.1:5432:5432"
+
     volumes:
       - postgres_data:/var/lib/postgresql/data
+
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cdip_user -d cdip_db"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 20
 
   rabbitmq:
     image: rabbitmq:4.3-management
-    container_name: cdip-rabbitmq
     hostname: cdip-rabbitmq
     restart: unless-stopped
+
     environment:
       RABBITMQ_DEFAULT_USER: cdip_user
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
       RABBITMQ_DEFAULT_VHOST: cdip
+
     ports:
       - "127.0.0.1:5672:5672"
       - "127.0.0.1:15672:15672"
+
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 10s
       timeout: 10s
-      retries: 5
-      start_period: 30s
+      retries: 20
+
+  rabbitmq-init:
+    image: curlimages/curl:8.17.0
+    restart: "no"
+
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+    environment:
+      RABBITMQ_USER: cdip_user
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+
+    volumes:
+      - ./docker/rabbitmq/dlq-policy.json:/config/dlq-policy.json:ro
+
+    entrypoint: ["/bin/sh", "-ec"]
+
+    command:
+      - |
+        curl --fail --silent --show-error \
+          --retry 20 --retry-delay 2 --retry-all-errors \
+          --max-time 10 \
+          --user "$$RABBITMQ_USER:$$RABBITMQ_PASSWORD" \
+          --request PUT \
+          --header "Content-Type: application/json" \
+          --data-binary @/config/dlq-policy.json \
+          http://rabbitmq:15672/api/policies/cdip/cdip-import-dlx
+
+  migrator:
+    image: cdip-api:local
+
+    build:
+      context: .
+      dockerfile: src/CDIP.Api/Dockerfile
+
+    restart: "no"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Database__MigrateOnly: "true"
+      ConnectionStrings__CDIP: "Host=postgres;Port=5432;Database=cdip_db;Username=cdip_user;Password=${POSTGRES_PASSWORD}"
+      Security__ApiKey: ${API_KEY:?Set API_KEY}
+      FileStorage__RootPath: /app/storage
+
+  api:
+    image: cdip-api:local
+
+    build:
+      context: .
+      dockerfile: src/CDIP.Api/Dockerfile
+
+    restart: unless-stopped
+
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Database__MigrateOnly: "false"
+      ConnectionStrings__CDIP: "Host=postgres;Port=5432;Database=cdip_db;Username=cdip_user;Password=${POSTGRES_PASSWORD}"
+      Security__ApiKey: ${API_KEY:?Set API_KEY}
+      FileStorage__RootPath: /app/storage
+      FileStorage__MaxFileSizeBytes: "536870912"
+      Cors__AllowedOrigins__0: http://localhost:5173
+
+    ports:
+      - "127.0.0.1:5080:8080"
+
+    volumes:
+      - import_storage:/app/storage
+
+  worker:
+    image: cdip-worker:local
+
+    build:
+      context: .
+      dockerfile: src/CDIP.Worker/Dockerfile
+
+    restart: unless-stopped
+
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      rabbitmq-init:
+        condition: service_completed_successfully
+
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ConnectionStrings__CDIP: "Host=postgres;Port=5432;Database=cdip_db;Username=cdip_user;Password=${POSTGRES_PASSWORD}"
+
+      RabbitMQ__Host: rabbitmq
+      RabbitMQ__Port: "5672"
+      RabbitMQ__VirtualHost: cdip
+      RabbitMQ__Username: cdip_user
+      RabbitMQ__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+
+      FileStorage__RootPath: /app/storage
+      FileStorage__MaxFileSizeBytes: "536870912"
+
+      ImportProcessing__ConsumerCount: "2"
+
+    volumes:
+      - import_storage:/app/storage
+
+  frontend:
+    image: cdip-frontend:local
+
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    depends_on:
+      api:
+        condition: service_started
+
+    ports:
+      - "127.0.0.1:5173:80"
 
 volumes:
   postgres_data:
   rabbitmq_data:
+  import_storage:

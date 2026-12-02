@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Http.Features;
 using System.Text.Json.Serialization;
 using CDIP.Infrastructure.Messaging;
 using CDIP.Api.Middleware;
+using Microsoft.EntityFrameworkCore;
+using CDIP.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -85,6 +87,24 @@ builder.Services.AddCors(options =>
 
 
 var app = builder.Build();
+
+if (app.Configuration.GetValue<bool>("Database:MigrateOnly"))
+{
+    app.Logger.LogInformation(
+        "Applying database migrations.");
+
+    await using var scope = app.Services.CreateAsyncScope();
+
+    var dbContext = scope.ServiceProvider
+        .GetRequiredService<CDIPDbContext>();
+
+    await dbContext.Database.MigrateAsync();
+
+    app.Logger.LogInformation(
+        "Database migrations completed successfully.");
+
+    return;
+}
 
 app.UseExceptionHandler();
 

@@ -1,0 +1,9 @@
+{
+  "pattern": "^cdip[.]import[.]requested$",
+  "definition": {
+    "dead-letter-exchange": "",
+    "dead-letter-routing-key": "cdip.import.dead"
+  },
+  "priority": 0,
+  "apply-to": "queues"
+}

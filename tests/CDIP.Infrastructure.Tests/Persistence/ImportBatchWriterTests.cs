@@ -638,6 +638,73 @@ public sealed class ImportBatchWriterTests
         // Terminal jobs cannot be processed again.
         Assert.Null(await store.AcquireAsync(job.Id));
     }
+    [Fact]
+    public async Task WriteAsync_WithConcurrentImports_ShouldPreventDuplicates()
+    {
+        var firstJob = await CreateJobAsync(900006, 1);
+        var secondJob = await CreateJobAsync(900007, 1);
+
+        var firstRow = CreateRow(
+            1,
+            "PARALLEL-001",
+            "10000000832",
+            "parallel@example.com");
+
+        var secondRow = CreateRow(
+            1,
+            "PARALLEL-001",
+            "10000000832",
+            "parallel@example.com");
+
+        var results = await Task.WhenAll(
+            _writer.WriteAsync(
+                firstJob.Id,
+                _leaseToken,
+                1,
+                new[] { firstRow }),
+
+            _writer.WriteAsync(
+                secondJob.Id,
+                _leaseToken,
+                1,
+                new[] { secondRow }));
+
+        Assert.Equal(
+            1,
+            results.Sum(x => x.SuccessfulRows));
+
+        Assert.Equal(
+            1,
+            results.Sum(x => x.DuplicateRows));
+
+        Assert.Equal(
+            0,
+            results.Sum(x => x.FailedRows));
+
+        await using var db = _fixture.CreateDbContext();
+
+        Assert.Equal(
+            1,
+            await db.Customers.CountAsync(
+                x => x.CustomerId == "PARALLEL-001"));
+
+        Assert.Equal(
+            2,
+            await db.ImportBatches.CountAsync(
+                x => x.ImportJobId == firstJob.Id ||
+                     x.ImportJobId == secondJob.Id));
+
+        var error = await db.ImportErrors
+            .SingleAsync(
+                x => x.ImportJobId == firstJob.Id ||
+                     x.ImportJobId == secondJob.Id);
+
+        Assert.Equal(
+            ImportErrorType.Duplicate,
+            error.ErrorType);
+
+        Assert.Equal(3, error.Details.Count);
+    }
 
     private static ImportBatchRow CreateRow(
         int rowNumber,
